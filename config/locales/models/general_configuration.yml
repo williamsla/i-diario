@@ -46,6 +46,7 @@ pt-BR:
         conceptual_exam_batch_layout: "Layout por turma nas avaliações conceituais (preencher matriz de todos os alunos de uma vez)"
         block_modifications_after_last_step_ended: "Bloquear lançamentos após o encerramento da última etapa do calendário letivo (anos letivos encerrados continuam bloqueados)"
         show_optional_discipline_note_message: "Exibir ícone e mensagem para disciplinas não obrigatórias (desconsideradas na aprovação/reprovação dos alunos)"
+        share_integral_infantil_pending_records: "Juntar pendências dos professores da mesma área na turma integral de educação infantil"
 
   backup:
     completed: "Exportação de dados realizada com sucesso! Clique %{link} para fazer download!"

@@ -69,7 +69,8 @@ class GeneralConfigurationsController < ApplicationController
       :semestral_recovery,
       :conceptual_exam_batch_layout,
       :block_modifications_after_last_step_ended,
-      :show_optional_discipline_note_message
+      :show_optional_discipline_note_message,
+      :share_integral_infantil_pending_records
     )
 
     parameters[:types_of_teaching] = parameters[:types_of_teaching].split(',')

@@ -65,6 +65,14 @@ class GeneralConfiguration < ActiveRecord::Base
     ActiveRecord::Type::Boolean.new.cast(current.show_optional_discipline_note_message)
   end
 
+  # Turma integral de educação infantil: os dois professores da mesma área
+  # compartilham o quadro de datas pendentes. Desligado, cada turno vê o seu.
+  def self.share_integral_infantil_pending_records?
+    return false unless current.has_attribute?(:share_integral_infantil_pending_records)
+
+    ActiveRecord::Type::Boolean.new.cast(current.share_integral_infantil_pending_records)
+  end
+
 
   # Preferência: general_configurations (por município). Fallback: secrets.yml se a coluna ainda não existir.
   def self.flag_enabled?(attribute)

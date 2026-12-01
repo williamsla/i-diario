@@ -2037,10 +2037,42 @@ class PendingRecordsCalculator
       .general_frequency
       .by_frequency_date_between(start_date, end_date)
       .where('frequency_date <= ?', today)
+    relation = infantil_frequency_scope(relation, teacher_ids, periods) unless teacher_ids.nil?
 
-    infantil_frequency_scope(relation, teacher_ids, periods)
-      .pluck(:frequency_date)
-      .map(&:to_date)
+    relation.pluck(:frequency_date).map(&:to_date)
+  end
+
+  def share_integral_infantil_pending_records?
+    return @share_integral_infantil_pending_records if defined?(@share_integral_infantil_pending_records)
+
+    @share_integral_infantil_pending_records = GeneralConfiguration.share_integral_infantil_pending_records?
+  end
+
+  def restrict_content_teachers(relation, teacher_ids)
+    return relation if teacher_ids.nil?
+
+    relation.where(content_records: { teacher_id: teacher_ids })
+  end
+
+  # Quadro único da área: dias e registros de todos os professores da turma.
+  def infantil_shared_knowledge_area_weekdays(classroom_id, knowledge_area_ids)
+    active_result = {}
+    discarded_result = {}
+    discipline_ids = TeacherDisciplineClassroom
+      .where(classroom_id: classroom_id)
+      .joins(:discipline)
+      .where(disciplines: { knowledge_area_id: knowledge_area_ids })
+      .pluck(:discipline_id)
+      .uniq
+    return [active_result, discarded_result] if discipline_ids.blank?
+
+    active_rows = infantil_board_weekdays(classroom_id, discipline_ids, nil, [], discarded: false)
+    discarded_rows = infantil_board_weekdays(classroom_id, discipline_ids, nil, [], discarded: true)
+    knowledge_area_by_discipline = Discipline.where(id: discipline_ids).pluck(:id, :knowledge_area_id).to_h
+    group_weekdays_by_knowledge_area(active_rows, knowledge_area_by_discipline, active_result)
+    group_weekdays_by_knowledge_area(discarded_rows, knowledge_area_by_discipline, discarded_result)
+
+    [active_result, discarded_result]
   end
 
   # Frequência geral por área: o nome no quadro do turno limita os dias.
@@ -2166,18 +2198,25 @@ class PendingRecordsCalculator
     teacher = Teacher.find_by(id: teacher_id)
     return results unless teacher
 
-    record_scope = infantil_pending_record_scope(classroom, teacher_id, knowledge_area_ids)
-    record_teacher_ids = record_scope[:teacher_ids]
-    record_periods = record_scope[:periods]
+    if share_integral_infantil_pending_records?
+      record_teacher_ids = nil
+      record_periods = []
+      knowledge_area_weekdays, knowledge_area_discarded_weekdays =
+        infantil_shared_knowledge_area_weekdays(classroom.id, knowledge_area_ids)
+    else
+      record_scope = infantil_pending_record_scope(classroom, teacher_id, knowledge_area_ids)
+      record_teacher_ids = record_scope[:teacher_ids]
+      record_periods = record_scope[:periods]
 
-    # Frequência geral: nome no quadro do turno limita os dias da pendência.
-    # Sem o nome nesse turno, usa os dias das disciplinas dela no quadro.
-    knowledge_area_weekdays, knowledge_area_discarded_weekdays =
-      if is_general_frequency
-        infantil_general_pending_weekdays(classroom.id, knowledge_area_ids, teacher_id, record_periods)
-      else
-        infantil_knowledge_area_weekdays(classroom.id, knowledge_area_ids, [teacher_id], record_periods)
-      end
+      # Frequência geral: nome no quadro do turno limita os dias da pendência.
+      # Sem o nome nesse turno, usa os dias das disciplinas dela no quadro.
+      knowledge_area_weekdays, knowledge_area_discarded_weekdays =
+        if is_general_frequency
+          infantil_general_pending_weekdays(classroom.id, knowledge_area_ids, teacher_id, record_periods)
+        else
+          infantil_knowledge_area_weekdays(classroom.id, knowledge_area_ids, [teacher_id], record_periods)
+        end
+    end
 
     # Frequência do turno, ou lançada por um professor desse turno (inclusive o substituído).
     general_freq_dates = Set.new
@@ -2189,16 +2228,19 @@ class PendingRecordsCalculator
 
     # Conteúdo antigo da área pode estar gravado por disciplina.
     # Vale o lançamento de quem ocupa o turno, inclusive de quem foi substituído.
-    started_as_discipline = DisciplineContentRecord
-      .by_teacher_id(record_teacher_ids)
-      .by_classroom_id(classroom.id)
-      .exists?
+    discipline_records = DisciplineContentRecord.by_classroom_id(classroom.id)
+    discipline_records = discipline_records.by_teacher_id(record_teacher_ids) unless record_teacher_ids.nil?
+    started_as_discipline = discipline_records.exists?
     
     # Conteúdo da área feito por quem é do turno, inclusive professor anterior.
-    content_data = KnowledgeAreaContentRecord
-      .joins(:content_record)
-      .joins(:knowledge_areas)
-      .where(content_records: { classroom_id: classroom.id, teacher_id: record_teacher_ids })
+    # Com o quadro compartilhado do município, vale o lançamento de qualquer professor.
+    content_data = restrict_content_teachers(
+      KnowledgeAreaContentRecord
+        .joins(:content_record)
+        .joins(:knowledge_areas)
+        .where(content_records: { classroom_id: classroom.id }),
+      record_teacher_ids
+    )
       .where(knowledge_areas: { id: knowledge_area_ids })
       .where('content_records.record_date >= ? AND content_records.record_date <= ? AND content_records.record_date <= ?', start_date, end_date, today)
       .pluck('knowledge_areas.id', 'content_records.record_date')
@@ -2223,9 +2265,12 @@ class PendingRecordsCalculator
       # Buscar conteúdos por disciplina em batch
       all_discipline_ids = discipline_ids_by_knowledge_area.values.flatten.uniq
       if all_discipline_ids.any?
-        discipline_content_data = DisciplineContentRecord
-          .joins(:content_record)
-          .where(content_records: { classroom_id: classroom.id, teacher_id: record_teacher_ids })
+        discipline_content_data = restrict_content_teachers(
+          DisciplineContentRecord
+            .joins(:content_record)
+            .where(content_records: { classroom_id: classroom.id }),
+          record_teacher_ids
+        )
           .where(discipline_id: all_discipline_ids)
           .where('content_records.record_date >= ? AND content_records.record_date <= ? AND content_records.record_date <= ?', start_date, end_date, today)
           .pluck(:discipline_id, 'content_records.record_date')
@@ -2358,10 +2403,13 @@ class PendingRecordsCalculator
           frequencies = []
         end
 
-        content_records = KnowledgeAreaContentRecord
-          .joins(:content_record)
-          .joins(:knowledge_areas)
-          .where(content_records: { classroom_id: classroom.id, teacher_id: record_teacher_ids })
+        content_records = restrict_content_teachers(
+          KnowledgeAreaContentRecord
+            .joins(:content_record)
+            .joins(:knowledge_areas)
+            .where(content_records: { classroom_id: classroom.id }),
+          record_teacher_ids
+        )
           .where(knowledge_areas: { id: knowledge_area_id })
           .where('content_records.record_date >= ? AND content_records.record_date <= ?', start_date, end_date)
           .pluck('content_records.record_date')
@@ -2371,9 +2419,12 @@ class PendingRecordsCalculator
         if started_as_discipline
           discipline_ids = discipline_ids_by_knowledge_area[knowledge_area_id] || []
           if discipline_ids.any?
-            discipline_content_records = DisciplineContentRecord
-              .joins(:content_record)
-              .where(content_records: { classroom_id: classroom.id, teacher_id: record_teacher_ids })
+            discipline_content_records = restrict_content_teachers(
+              DisciplineContentRecord
+                .joins(:content_record)
+                .where(content_records: { classroom_id: classroom.id }),
+              record_teacher_ids
+            )
               .where(discipline_id: discipline_ids)
               .where('content_records.record_date >= ? AND content_records.record_date <= ?', start_date, end_date)
               .pluck('content_records.record_date')

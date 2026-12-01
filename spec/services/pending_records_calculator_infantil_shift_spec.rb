@@ -21,6 +21,7 @@ RSpec.describe PendingRecordsCalculator, type: :service do
       allow(calculator).to receive(:filter_saturdays_by_events) { |dates, *_args| dates }
       allow(calculator).to receive(:apply_optional_holidays!).and_return(Set.new)
       allow(calculator).to receive(:lessons_board_archive_date).and_return(nil)
+      allow(GeneralConfiguration).to receive(:share_integral_infantil_pending_records?).and_return(false)
     end
 
     def link_teacher(teacher, period, active: true)
@@ -113,6 +114,18 @@ RSpec.describe PendingRecordsCalculator, type: :service do
 
         expect(morning[:pending_content_dates]).to eq([last_monday, today])
         expect(morning[:pending_frequency_dates]).to eq([last_monday, today])
+        expect(afternoon[:pending_content_dates]).to eq([last_monday])
+        expect(afternoon[:pending_frequency_dates]).to eq([last_monday])
+      end
+
+      it 'junta o quadro dos dois professores quando o município ativa a opção' do
+        allow(GeneralConfiguration).to receive(:share_integral_infantil_pending_records?).and_return(true)
+
+        morning = pending_for(morning_teacher)
+        afternoon = pending_for(afternoon_teacher)
+
+        expect(morning[:pending_content_dates]).to eq([last_monday])
+        expect(morning[:pending_frequency_dates]).to eq([last_monday])
         expect(afternoon[:pending_content_dates]).to eq([last_monday])
         expect(afternoon[:pending_frequency_dates]).to eq([last_monday])
       end
