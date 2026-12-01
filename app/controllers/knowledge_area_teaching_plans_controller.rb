@@ -239,7 +239,8 @@ class KnowledgeAreaTeachingPlansController < ApplicationController
     return false unless current_user.can_change?(:knowledge_area_teaching_plans)
     return false unless KnowledgeAreaTeachingPlan.unificado_exists_for_same_step?(
       @knowledge_area_teaching_plan.teaching_plan,
-      @knowledge_area_teaching_plan.knowledge_area_ids
+      @knowledge_area_teaching_plan.knowledge_area_ids,
+      @knowledge_area_teaching_plan.experience_fields
     )
 
     @knowledge_area_teaching_plan.errors.add(
@@ -398,8 +399,8 @@ class KnowledgeAreaTeachingPlansController < ApplicationController
                                 .by_unity_or_unificado(current_unity)
                                 .by_year(current_school_year)
                                 .by_grade(current_grade.map(&:grade_id))
+                                .order_by_school_term_type_step_desc
                                 .order_by_grades
-                                .order_by_school_term_type_step
     )
   end
 

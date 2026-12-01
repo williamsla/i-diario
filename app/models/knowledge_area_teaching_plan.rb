@@ -107,6 +107,11 @@ class KnowledgeAreaTeachingPlan < ApplicationRecord
   scope :order_by_school_term_type_step, lambda {
     joins(:teaching_plan).order('teaching_plans.school_term_type_step_id IS NULL')
   }
+  scope :order_by_school_term_type_step_desc, lambda {
+    joins(:teaching_plan).joins(
+      'LEFT JOIN school_term_type_steps ON school_term_type_steps.id = teaching_plans.school_term_type_step_id'
+    ).order('school_term_type_steps.step_number DESC NULLS LAST')
+  }
 
   scope :order_by_grades, lambda {
     joins(teaching_plan: :grade).order(Grade.arel_table[:description].desc)
@@ -115,7 +120,7 @@ class KnowledgeAreaTeachingPlan < ApplicationRecord
   validates :teaching_plan, presence: true
   validates :knowledge_area_ids, presence: true
 
-  def self.unificado_exists_for_same_step?(teaching_plan, knowledge_area_ids)
+  def self.unificado_exists_for_same_step?(teaching_plan, knowledge_area_ids, experience_fields = nil)
     ids = normalize_knowledge_area_ids(knowledge_area_ids)
     return false if ids.empty?
 
@@ -126,8 +131,10 @@ class KnowledgeAreaTeachingPlan < ApplicationRecord
           FROM knowledge_area_teaching_plan_knowledge_areas katpka
           WHERE katpka.knowledge_area_teaching_plan_id = knowledge_area_teaching_plans.id
         ) = :knowledge_area_ids
+        AND COALESCE(knowledge_area_teaching_plans.experience_fields, '') = :experience_fields
       SQL
-      knowledge_area_ids: ids.join(',')
+      knowledge_area_ids: ids.join(','),
+      experience_fields: experience_fields.to_s
     ).exists?
   end
 
