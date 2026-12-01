@@ -9,6 +9,13 @@ class DashboardController < ApplicationController
     fetch_current_school_calendar_step if @school_calendar_steps_options.any?
   end
 
+  def remote_scores
+    return head(:forbidden) unless student_portal_user?
+
+    card = StudentReportCard.new(current_user.student, params[:classroom_id], true)
+    render json: card.remote_score_payload
+  end
+
   private
 
   def fill_in_school_calendar_select_options

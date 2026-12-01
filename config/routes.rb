@@ -105,6 +105,7 @@ Rails.application.routes.draw do
     resources :system_notifications, only: :index
 
     root 'dashboard#index'
+    get 'dashboard/remote_scores', to: 'dashboard#remote_scores', as: :dashboard_remote_scores
 
     namespace :dashboard do
       resources :student_partial_scores, only: [:index]

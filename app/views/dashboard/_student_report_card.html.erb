@@ -309,7 +309,7 @@ end %>
               <tr>
                 <td><%= row[:name] %></td>
                 <% row[:values].each_with_index do |value, col_index| %>
-                  <td>
+                  <td data-boletim-celula="<%= row_index %>-<%= col_index %>">
                     <% if value.is_a?(Hash) && value[:grade] && (value[:text].present? || value[:details].present? || value[:opinion].present? || value[:year_opinion].present?) %>
                       <button type="button" class="boletim-nota" data-avaliacao="<%= row_index %>-<%= col_index %>">
                         <%= value[:text].presence || '—' %>
@@ -366,7 +366,7 @@ end %>
             <% if value.is_a?(Hash) && value[:grade] %>
               <% etapas << { rotulo: rotulo, value: value, col_index: col_index, texto: texto } %>
             <% else %>
-              <% complementos << { rotulo: rotulo, texto: texto } %>
+              <% complementos << { rotulo: rotulo, texto: texto, col_index: col_index } %>
             <% end %>
           <% end %>
           <article class="boletim-disciplina">
@@ -379,7 +379,7 @@ end %>
                   <% etapas.each do |etapa| %>
                     <% valor = etapa[:value] %>
                     <% clicavel = valor[:text].present? || valor[:details].present? || valor[:opinion].present? || valor[:year_opinion].present? %>
-                    <div class="boletim-etapa">
+                    <div class="boletim-etapa" data-boletim-celula="<%= row_index %>-<%= etapa[:col_index] %>">
                       <small><%= etapa_curta.call(etapa[:rotulo]) %></small>
                       <% if clicavel %>
                         <button type="button" class="boletim-nota" data-avaliacao="<%= row_index %>-<%= etapa[:col_index] %>">
@@ -395,7 +395,7 @@ end %>
               <% if complementos.any? %>
                 <div class="boletim-resumo-linha">
                   <% complementos.each do |item| %>
-                    <span>
+                    <span data-boletim-celula="<%= row_index %>-<%= item[:col_index] %>">
                       <small><%= resumo_curto.call(item[:rotulo]) %></small>
                       <strong><%= item[:texto].presence || '—' %></strong>
                     </span>
@@ -972,8 +972,10 @@ end %>
             modal.hidden = true;
           }
 
+          window.boletimAvaliacoes = dados;
+
           function abrir(chave) {
-            var item = dados[chave];
+            var item = (window.boletimAvaliacoes || dados)[chave];
             if (!item) return;
 
             titulo.textContent = item.discipline || 'Disciplina';
@@ -1017,6 +1019,84 @@ end %>
           document.addEventListener('keydown', function(evento) {
             if (evento.key === 'Escape') fechar();
           });
+        })();
+      </script>
+    <% end %>
+    <% if report[:pending_remote] %>
+      <p class="boletim-dica" id="boletim-notas-remotas">Completando as notas que ainda não estão no diário.</p>
+      <script>
+        (function() {
+          var aviso = document.getElementById('boletim-notas-remotas');
+          var pedido = new XMLHttpRequest();
+          pedido.open('GET', '<%= dashboard_remote_scores_path(classroom_id: report[:selected_classroom_id]) %>', true);
+          pedido.timeout = 120000;
+          pedido.onload = function() {
+            if (pedido.status < 200 || pedido.status >= 300) {
+              if (aviso) aviso.textContent = 'Não foi possível completar as notas agora.';
+              return;
+            }
+            var dados;
+            try { dados = JSON.parse(pedido.responseText); } catch (erro) { dados = {}; }
+            aplicarNotasRemotas(dados.cells || []);
+            if (aviso) aviso.parentNode.removeChild(aviso);
+          };
+          pedido.onerror = pedido.ontimeout = function() {
+            if (aviso) aviso.textContent = 'Não foi possível completar as notas agora.';
+          };
+          pedido.send();
+
+          function aplicarNotasRemotas(celulas) {
+            var origem = document.getElementById('boletim-avaliacoes-dados');
+            var avaliacoes = window.boletimAvaliacoes || {};
+            celulas.forEach(function(celula) {
+              document.querySelectorAll('[data-boletim-celula="' + celula.key + '"]').forEach(function(alvo) {
+                escreverCelula(alvo, celula);
+              });
+              if (celula.modal) avaliacoes[celula.key] = celula.modal;
+            });
+            window.boletimAvaliacoes = avaliacoes;
+            if (origem) origem.textContent = JSON.stringify(avaliacoes);
+          }
+
+          function escreverCelula(alvo, celula) {
+            var texto = celula.text || '—';
+            if (alvo.tagName === 'TD') {
+              if (celula.clickable) {
+                var botao = alvo.querySelector('button');
+                if (!botao) {
+                  alvo.textContent = '';
+                  botao = document.createElement('button');
+                  botao.type = 'button';
+                  botao.className = 'boletim-nota';
+                  botao.setAttribute('data-avaliacao', celula.key);
+                  alvo.appendChild(botao);
+                }
+                botao.textContent = texto;
+              } else {
+                alvo.textContent = texto;
+              }
+              return;
+            }
+            if (alvo.classList.contains('boletim-etapa')) {
+              var valor = alvo.querySelector('.boletim-nota, .boletim-etapa-valor');
+              if (celula.clickable) {
+                if (!valor || valor.tagName !== 'BUTTON') {
+                  if (valor) valor.parentNode.removeChild(valor);
+                  valor = document.createElement('button');
+                  valor.type = 'button';
+                  valor.className = 'boletim-nota';
+                  valor.setAttribute('data-avaliacao', celula.key);
+                  alvo.appendChild(valor);
+                }
+                valor.textContent = texto;
+              } else if (valor) {
+                valor.textContent = texto;
+              }
+              return;
+            }
+            var forte = alvo.querySelector('strong');
+            if (forte) forte.textContent = texto;
+          }
         })();
       </script>
     <% end %>

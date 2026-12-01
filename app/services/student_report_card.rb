@@ -1,13 +1,38 @@
 class StudentReportCard
   include ActiveSupport::NumberHelper
 
-  def self.build(student, classroom_id: nil)
-    new(student, classroom_id).build
+  def self.build(student, classroom_id: nil, remote: false)
+    new(student, classroom_id, remote).build
   end
 
-  def initialize(student, classroom_id)
+  def initialize(student, classroom_id, remote = false)
     @student = student
     @classroom_id = classroom_id
+    @remote = remote
+  end
+
+  def remote_score_payload
+    return { cells: [] } if student.blank? || selected_enrollment.blank?
+
+    cells = []
+    Array(grade_sheet[:rows]).each_with_index do |row, row_index|
+      Array(row[:values]).each_with_index do |value, col_index|
+        grade = value.is_a?(Hash) && value[:grade]
+        text = value.is_a?(Hash) ? value[:text].to_s : value.to_s
+        clickable = grade && (
+          value[:text].present? || value[:details].present? ||
+          value[:opinion].present? || value[:year_opinion].present?
+        )
+        cells << {
+          key: "#{row_index}-#{col_index}",
+          text: text,
+          clickable: clickable,
+          modal: clickable ? value.slice(:discipline, :step, :score, :details, :scale_note, :opinion, :year_opinion) : nil
+        }
+      end
+    end
+
+    { cells: cells }
   end
 
   def build
@@ -40,7 +65,8 @@ class StudentReportCard
       year_opinions: year_opinions,
       year_note: unfinished_note,
       pdf_header: pdf_header,
-      sheet: grade_sheet
+      sheet: grade_sheet,
+      pending_remote: pending_remote?
     }
   end
 
@@ -500,14 +526,26 @@ class StudentReportCard
                                         .index_by(&:step_number)
   end
 
+  def pending_remote?
+    return false if @remote || parecer_only? || only_conceptual?
+
+    step_payloads.any? do |payload|
+      payload[:disciplines].any? do |item|
+        item[:situation_key] != 'exempt' && !item[:conceptual] && item[:score].blank?
+      end
+    end
+  end
+
   def numeric_score(discipline, step)
+    # A primeira tela usa só o i-Diário. A consulta ao i-Educar fica para
+    # depois, numa requisição separada, e só preenche a nota que ainda está vazia.
     ClassCouncilAverageCalculator.new(
       student: student,
       classroom: classroom,
       discipline: discipline,
       step: step,
       student_only: true
-    ).calculate(fill_blank_from_ieducar: true)
+    ).calculate(allow_remote: false, fill_blank_from_ieducar: @remote)
   rescue StandardError => error
     Rails.logger.warn("Boletim do aluno #{student.id}: #{error.class} #{error.message}")
     nil
