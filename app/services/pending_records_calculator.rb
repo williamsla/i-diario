@@ -349,8 +349,8 @@ class PendingRecordsCalculator
         )
       end
 
-      # Conteúdo do mesmo turno. O outro turno não encerra a pendência.
-      # Professor anterior do mesmo turno continua contando.
+      # Conteúdo por disciplina é da turma: o registro de qualquer professor
+      # da mesma disciplina encerra a data, inclusive outro turno ou vínculo integral.
       content_data = DisciplineContentRecord
         .joins(:content_record)
         .where(content_records: { classroom_id: classroom.id })
@@ -380,16 +380,8 @@ class PendingRecordsCalculator
         # Cada disciplina segue o próprio vínculo. A regra de avaliação por disciplina
         # continua valendo para todas, porque o definer devolve cedo nesse caso.
         is_general_frequency = general_frequency_by_discipline[discipline.id] == true
-        slot_teacher_ids = same_slot_teacher_ids(
-          classroom, discipline.id, teacher.id, discipline_tdcs.map(&:period)
-        )
         recorded_content = all_contents_by_discipline_teacher[discipline.id]
-        content_teacher_ids = if is_general_frequency
-                                slot_teacher_ids
-                              else
-                                recorded_content.keys
-                              end
-        content_dates_for_slot = content_dates_for_teachers(recorded_content, content_teacher_ids)
+        content_dates_for_slot = discipline_content_dates(recorded_content)
 
         # Para frequências gerais, os dias são os do professor na turma.
         # Para frequência por dia, filtrar pelos weekdays da disciplina.
@@ -467,8 +459,6 @@ class PendingRecordsCalculator
               .joins(:content_record)
               .where(content_records: { classroom_id: classroom.id })
               .where(discipline_id: discipline.id)
-            content_dates_set_for_check = content_dates_set_for_check.where(content_records: { teacher_id: slot_teacher_ids }) if is_general_frequency
-            content_dates_set_for_check = content_dates_set_for_check
               .where('content_records.record_date >= ? AND content_records.record_date <= ? AND content_records.record_date <= ?', start_date, end_date, today)
               .pluck('content_records.record_date')
               .map(&:to_date)
@@ -1016,24 +1006,10 @@ class PendingRecordsCalculator
     Array(periods).map(&:to_i).select { |period| period.positive? && period != Periods::FULL.to_i }.uniq
   end
 
-  # Professores do mesmo turno na disciplina, inclusive vínculo inativo.
-  # Turno integral lança o próprio conteúdo: outro professor integral não encerra a pendência.
-  def same_slot_teacher_ids(classroom, discipline_id, teacher_id, periods)
-    ids = [teacher_id]
-    specific = specific_teacher_periods(periods)
-    scope = TeacherDisciplineClassroom.unscoped.where(classroom_id: classroom.id, discipline_id: discipline_id)
-    if @school_year.present?
-      scope = scope.where(year: [@school_year, @school_year.to_s])
-    end
-
-    if specific.any?
-      ids.concat(scope.where(period: specific).pluck(:teacher_id))
-    else
-      ids.concat(
-        scope.where(active: false, period: [nil, 0, Periods::FULL.to_i]).pluck(:teacher_id)
-      )
-    end
-    ids.compact.uniq
+  # Registro de conteúdo por disciplina vale para a turma inteira.
+  # Outro professor da mesma disciplina, em qualquer turno, encerra a data.
+  def discipline_content_dates(dates_by_teacher)
+    content_dates_for_teachers(dates_by_teacher, dates_by_teacher.keys)
   end
 
   def content_dates_for_teachers(dates_by_teacher, teacher_ids)

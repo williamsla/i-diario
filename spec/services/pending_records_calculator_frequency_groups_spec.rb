@@ -54,24 +54,22 @@ RSpec.describe PendingRecordsCalculator, type: :service do
     end
   end
 
-  describe 'conteúdo do mesmo turno' do
+  describe 'conteúdo por disciplina' do
     let(:monday) { Date.new(2026, 3, 2) }
 
-    it 'não usa o conteúdo de outro professor quando o turno é integral' do
+    it 'considera o registro de outro professor da mesma disciplina' do
       dates = calculator.send(
-        :content_dates_for_teachers,
-        { 10 => Set.new([monday]), 20 => Set.new },
-        [20]
+        :discipline_content_dates,
+        { 10 => Set.new([monday]), 20 => Set.new }
       )
 
-      expect(dates).not_to include(monday)
+      expect(dates).to include(monday)
     end
 
-    it 'usa o conteúdo de outro professor do mesmo turno' do
+    it 'considera o registro mesmo quando o outro professor é de turno integral' do
       dates = calculator.send(
-        :content_dates_for_teachers,
-        { 10 => Set.new([monday]), 20 => Set.new },
-        [10, 20]
+        :discipline_content_dates,
+        { 10 => Set.new([monday]) }
       )
 
       expect(dates).to include(monday)
