@@ -23,8 +23,6 @@ class SchoolCalendarClassroomsSynchronizer < BaseSynchronizer
 
   def update_school_calendar_classrooms(school_calendars)
     school_calendars.each do |school_calendar_record|
-      next unless school_calendar_record.ano_em_aberto
-
       unity_id = unity(school_calendar_record.escola_id).try(&:id)
 
       next if unity_id.blank?
@@ -36,10 +34,14 @@ class SchoolCalendarClassroomsSynchronizer < BaseSynchronizer
 
       next if school_calendar.blank?
 
-      school_calendar_record.etapas_de_turmas.each do |school_calendar_classroom_record|
+      synced_classroom_ids = []
+
+      Array(school_calendar_record.etapas_de_turmas).each do |school_calendar_classroom_record|
         classroom_id = classroom(school_calendar_classroom_record.turma_id).try(&:id)
 
         next if classroom_id.blank?
+
+        synced_classroom_ids << classroom_id
 
         begin
           SchoolCalendarClassroom.find_or_initialize_by(
@@ -72,6 +74,12 @@ class SchoolCalendarClassroomsSynchronizer < BaseSynchronizer
           mark_with_error(error)
         end
       end
+
+      align_classrooms_without_own_module(
+        school_calendar,
+        school_calendar_record.etapas,
+        synced_classroom_ids
+      )
     end
   rescue ActiveRecord::RecordInvalid => error
     raise error if error.message.exclude?(I18n.t('ieducar_api.error.messages.must_not_have_conflicting_steps'))
@@ -102,6 +110,22 @@ class SchoolCalendarClassroomsSynchronizer < BaseSynchronizer
 
         @school_calendar_classroom_steps_ids << school_calendar_classroom_step.id
       end
+    end
+  end
+
+  # Turma sem módulo próprio no i-Educar usa as datas do ano letivo.
+  # Sem isso, um calendário antigo da turma continua aparecendo no i-Diário.
+  def align_classrooms_without_own_module(school_calendar, school_steps, synced_classroom_ids)
+    return if school_steps.blank?
+
+    classrooms = school_calendar.classrooms
+    classrooms = classrooms.where.not(classroom_id: synced_classroom_ids) if synced_classroom_ids.any?
+
+    classrooms.find_each do |school_calendar_classroom|
+      @school_calendar_classroom_steps_ids = []
+      update_or_create_steps(school_steps, school_calendar_classroom)
+      destroy_removed_steps(school_calendar_classroom.id)
+      update_or_create_school_term_types(school_calendar_classroom)
     end
   end
 

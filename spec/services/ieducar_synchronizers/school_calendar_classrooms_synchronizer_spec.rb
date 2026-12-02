@@ -163,6 +163,40 @@ RSpec.describe SchoolCalendarClassroomsSynchronizer, type: :service do
       expect(second_step.start_date_for_posting).to eq(Date.new(year, 4, 27))
       expect(second_step.end_date_for_posting).to eq(Date.new(year, 7, 22) + 30)
     end
+
+    it 'atualiza a data final da turma mesmo com o ano encerrado' do
+      synchronizer.synchronize!
+
+      last_step = classroom_steps.find_by!(step_number: 4)
+      last_step.update_columns(
+        end_at: Date.new(year + 1, 1, 22),
+        end_date_for_posting: Date.new(year + 1, 2, 21)
+      )
+      api_response['escolas'][0]['ano_em_aberto'] = false
+
+      synchronizer.synchronize!
+
+      expect(last_step.reload.end_at).to eq(last_step_end_at)
+      expect(last_step.end_date_for_posting).to eq(last_step_end_at + 30)
+    end
+
+    it 'substitui o calendário antigo da turma pelas datas do ano letivo quando ela não tem módulo próprio' do
+      synchronizer.synchronize!
+
+      last_step = classroom_steps.find_by!(step_number: 4)
+      last_step.update_columns(
+        end_at: Date.new(year + 1, 1, 22),
+        end_date_for_posting: Date.new(year + 1, 2, 21)
+      )
+
+      api_response['escolas'][0]['etapas'] = api_response['escolas'][0]['etapas_de_turmas'][0]['etapas']
+      api_response['escolas'][0]['etapas_de_turmas'] = []
+
+      synchronizer.synchronize!
+
+      expect(last_step.reload.end_at).to eq(last_step_end_at)
+      expect(last_step.end_date_for_posting).to eq(last_step_end_at + 30)
+    end
   end
 
   def classroom_steps

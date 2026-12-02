@@ -8,6 +8,8 @@ class SchoolCalendarStep < ActiveRecord::Base
   belongs_to :school_calendar
   has_many :ieducar_api_exam_postings, dependent: :destroy
 
+  attr_accessor :skip_conflicting_date_validation
+
   validate :start_at_must_not_have_conflicting_date, if: :school_calendar
   validate :end_at_must_not_have_conflicting_date, if: :school_calendar
   validate :start_at_must_be_less_than_end_at
@@ -106,6 +108,8 @@ class SchoolCalendarStep < ActiveRecord::Base
   end
 
   def start_at_must_not_have_conflicting_date
+    return if skip_conflicting_date_validation
+
     school_calendars = SchoolCalendar.by_unity_id(unity).where.not(id: school_calendar_id)
 
     exist_conflicting_steps = school_calendars.any? { |school_calendar|
@@ -116,6 +120,8 @@ class SchoolCalendarStep < ActiveRecord::Base
   end
 
   def end_at_must_not_have_conflicting_date
+    return if skip_conflicting_date_validation
+
     school_calendars = SchoolCalendar.by_unity_id(unity).where.not(id: school_calendar_id)
 
     exist_conflicting_steps = school_calendars.any? { |school_calendar|

@@ -33,8 +33,8 @@ class SchoolCalendarsSynchronizer < BaseSynchronizer
 
       found_school_calendar = SchoolCalendar.find_by(unity_id: unity_id, year: school_calendar_record.ano)
 
-      next if !school_calendar_record.ano_em_aberto &&
-              (found_school_calendar.blank? || !found_school_calendar.opened_year)
+      # Ano encerrado não cria calendário novo, mas corrige as datas de um calendário que já existe.
+      next if !school_calendar_record.ano_em_aberto && found_school_calendar.blank?
 
       begin
         (found_school_calendar || SchoolCalendar.new(
@@ -102,6 +102,9 @@ class SchoolCalendarsSynchronizer < BaseSynchronizer
         school_calendar_step.end_at = end_at
         school_calendar_step.start_date_for_posting = start_at
         school_calendar_step.end_date_for_posting = end_at + 30
+        # O i-Educar é a origem das datas. Sem isso, a data nova é recusada enquanto
+        # outro calendário da escola ainda trata o dia como letivo.
+        school_calendar_step.skip_conflicting_date_validation = true
 
         if school_calendar_step.changed?
           school_calendar_step.save!
