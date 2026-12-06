@@ -16,6 +16,7 @@ RSpec.describe ContentRecord, type: :model do
     it { expect(subject).to have_one(:discipline_content_record) }
     it { expect(subject).to have_one(:knowledge_area_content_record) }
     it { expect(subject).to have_many(:content_records_contents) }
+    it { expect(subject).to have_many(:content_record_attachments) }
   end
 
   describe 'validations' do

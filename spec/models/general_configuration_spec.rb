@@ -32,6 +32,36 @@ RSpec.describe GeneralConfiguration, :type => :model do
     end
   end
 
+  describe '.show_attachment_on_content_records?' do
+    it 'permanece falso enquanto o administrador não marca a opção' do
+      configuration = GeneralConfiguration.current
+      skip 'coluna ainda não migrada' unless configuration.has_attribute?(:show_attachment_on_content_records)
+
+      configuration.update!(show_attachment_on_content_records: false)
+      ReportQueryCache.clear!
+
+      expect(GeneralConfiguration.show_attachment_on_content_records?).to eq(false)
+    end
+
+    it 'fica verdadeiro quando o administrador marca a opção' do
+      configuration = nil
+      begin
+        configuration = GeneralConfiguration.current
+        skip 'coluna ainda não migrada' unless configuration.has_attribute?(:show_attachment_on_content_records)
+
+        configuration.update!(show_attachment_on_content_records: true)
+        ReportQueryCache.clear!
+
+        expect(GeneralConfiguration.show_attachment_on_content_records?).to eq(true)
+      ensure
+        if configuration&.has_attribute?(:show_attachment_on_content_records)
+          configuration.update!(show_attachment_on_content_records: false)
+          ReportQueryCache.clear!
+        end
+      end
+    end
+  end
+
   describe "#mark_with_error" do
     it "sets configuration backup's error message" do
       error = ""

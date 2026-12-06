@@ -1,0 +1,56 @@
+<% if GeneralConfiguration.show_attachment_on_content_records? %>
+  <fieldset>
+    <legend><%= t('content_records.attachments.legend') %></legend>
+    <p class="help-block"><%= t('content_records.attachments.hint') %></p>
+
+    <% if f.object.errors[:base].any? %>
+      <div class="alert alert-danger fade in">
+        <i class="fa-fw fa fa-times"></i>
+        <% f.object.errors[:base].each do |message| %>
+          <div><%= message %></div>
+        <% end %>
+      </div>
+    <% end %>
+
+    <table class="table table-striped table-bordered table-condensed records">
+      <thead>
+        <tr>
+          <th><%= ContentRecordAttachment.human_attribute_name(:attachment) %></th>
+          <th><%= ContentRecordAttachment.human_attribute_name(:description) %></th>
+          <% if action_name != 'show' %>
+            <td width="90px"></td>
+          <% end %>
+        </tr>
+      </thead>
+      <tbody id="content-record-attachments">
+        <% if action_name == 'show' && f.object.content_record_attachments.blank? %>
+          <tr>
+            <td colspan="2"><span><%= t('content_records.attachments.empty') %></span></td>
+          </tr>
+        <% else %>
+          <% if action_name != 'show' && f.object.content_record_attachments.none? { |item| !item.marked_for_destruction? } %>
+            <% f.object.content_record_attachments.build %>
+          <% end %>
+          <%= f.simple_fields_for :content_record_attachments do |attachment| %>
+            <%= render 'content_records/attachment_fields', f: attachment %>
+          <% end %>
+        <% end %>
+      </tbody>
+      <% if action_name != 'show' %>
+        <tfoot class="links">
+          <tr>
+            <td colspan="3">
+              <%= link_to_add_association t('content_records.attachments.add'), f, :content_record_attachments,
+                    class: 'btn btn-success btn-sm',
+                    partial: 'content_records/attachment_fields',
+                    data: {
+                      association_insertion_method: 'append',
+                      association_insertion_node: '#content-record-attachments'
+                    } %>
+            </td>
+          </tr>
+        </tfoot>
+      <% end %>
+    </table>
+  </fieldset>
+<% end %>

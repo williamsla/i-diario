@@ -22,3 +22,7 @@ pt-BR:
             discipline_id:
               discipline_in_use: "já existe um registro de conteúdo para a disciplina informada"
               class_number_in_use: "Já existe um registro de conteúdo para a Turma/Disciplina/Data/Número de aula infomado"
+            base:
+              entry_type_required: "informe se este lançamento é reposição ou atividade extra"
+              makeup_not_scheduled: "reposição só pode ser lançada quando há reposição marcada para este dia"
+              extra_activity_not_allowed: "atividade extra não está habilitada"

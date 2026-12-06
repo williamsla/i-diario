@@ -104,19 +104,22 @@ class KnowledgeAreaContentRecord < ActiveRecord::Base
       .select('knowledge_area_content_records.id')
 
     # Se encontrou registros com o mesmo número de áreas, verifica se são exatamente as mesmas
-    if matching_records.any?
-      # Carrega os registros completos com suas áreas de conhecimento
-      candidate_ids = matching_records.pluck(:id)
-      candidates = KnowledgeAreaContentRecord.where(id: candidate_ids).includes(:knowledge_areas)
-      
-      candidates.each do |record|
-        existing_knowledge_area_ids = record.knowledge_areas.map(&:id).sort
-        
-        if existing_knowledge_area_ids == current_knowledge_area_ids
-          errors.add(:knowledge_area_ids, :knowledge_area_in_use)
-          return
-        end
-      end
+    return unless matching_records.any?
+
+    candidate_ids = matching_records.pluck(:id)
+    candidates = KnowledgeAreaContentRecord.where(id: candidate_ids).includes(:knowledge_areas, :content_record)
+    same_areas = candidates.select do |record|
+      record.knowledge_areas.map(&:id).sort == current_knowledge_area_ids
+    end
+    return if same_areas.empty?
+
+    denial = content_record.additional_entry_denial(same_areas)
+    return if denial.nil?
+
+    if denial == :limit_reached
+      errors.add(:knowledge_area_ids, :knowledge_area_in_use)
+    else
+      content_record.apply_additional_entry_error!(self, denial)
     end
   end
 

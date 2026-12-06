@@ -1,0 +1,18 @@
+pt-BR:
+  content_records:
+    attachments:
+      legend: "Evidências da aula"
+      hint: "O anexo é opcional. A descrição do arquivo também pode ficar em branco."
+      add: "Anexar arquivo"
+      empty: "Nenhum arquivo anexado"
+      description_placeholder: "Descrição"
+    entry_type_choice:
+      with_makeup: "Já existe um registro nesta data. Há reposição marcada para este dia. O que você está lançando?"
+      without_makeup: "Já existe um registro nesta data e não há reposição marcada. Este lançamento é uma atividade extra?"
+      makeup: "Reposição"
+      extra_activity: "Atividade extra"
+      confirm_extra: "Sim, atividade extra"
+      cancel: "Não, voltar"
+      blocked: "Já existem dois registros nesta data."
+      already_exists: "Já existe um registro nesta data."
+      open_existing: "Abrir o registro já lançado"

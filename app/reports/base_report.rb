@@ -37,6 +37,18 @@ class BaseReport
     move_down GAP unless @display_header_on_all_reports_pages
   end
 
+  def content_record_date_text(content_record)
+    date = content_record.record_date.strftime('%d/%m')
+    label = content_record.entry_type_label
+    return date if label.blank?
+
+    "#{date}\n#{label}"
+  end
+
+  def content_record_date_column_width
+    [width_of('Atividade extra', size: 8) + 8, width_of('99/99', size: 8) + 6].max
+  end
+
   def page_content
     @cursor_page = cursor unless page_number == 1 || @display_header_on_all_reports_pages
     position_below_header

@@ -271,7 +271,7 @@ class DisciplineContentRecordReport < BaseReport
   end
 
   def content_record_column_widths
-    date_width = 32.0
+    date_width = content_record_date_column_width
     aulas_width = 30.0
     remaining = bounds.width - date_width - aulas_width
     content_width = remaining * 0.4
@@ -295,7 +295,7 @@ class DisciplineContentRecordReport < BaseReport
     ].reject(&:blank?).join("\n")
 
     [
-      make_cell(content: content_record.record_date.strftime('%d/%m'), size: 8, align: :left),
+      make_cell(content: content_record_date_text(content_record), size: 8, align: :left),
       make_cell(content: class_number, size: 8, align: :center),
       make_cell(content: content_cell_content(content_record), size: 8, align: :left),
       make_cell(content: texto_praticas_pedagogicas_e_habilidades, size: 7, align: :left)

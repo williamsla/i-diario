@@ -1,0 +1,6 @@
+pt-BR:
+  enumerations:
+    content_record_entry_types:
+      regular: "Aula normal"
+      makeup: "Reposição"
+      extra_activity: "Atividade extra"

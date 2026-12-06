@@ -194,6 +194,14 @@ $(function () {
       var existingId = payload && payload.id;
 
       if (existingId) {
+        if (!isPersistedRecord && $('#entry-type-choice').length) {
+          loadContents();
+          if (window.ContentRecordEntryType) {
+            window.ContentRecordEntryType.refresh();
+          }
+          return;
+        }
+
         redirectToEdit(existingId);
         return;
       }
@@ -233,7 +241,13 @@ $(function () {
   });
 
   var syncSubmitButtonState = function () {
+    if ($form.data('entry-type-locked')) {
+      $form.find('input[type=submit]').prop('disabled', true).addClass('disabled');
+      return;
+    }
+
     if (isModalForm) {
+      $form.find('input[type=submit]').prop('disabled', false).removeClass('disabled');
       return;
     }
 
@@ -242,7 +256,7 @@ $(function () {
       return;
     }
 
-    $form.find('input[type=submit]').removeClass('disabled');
+    $form.find('input[type=submit]').prop('disabled', false).removeClass('disabled');
   };
 
   var toggleRecordDateAlert = function (message) {
@@ -330,6 +344,9 @@ $(function () {
     });
     toggleRecordDateAlert(payload.message);
     toggleOptionalHolidayMakeupBadge(payload.makeup);
+    if (window.ContentRecordEntryType) {
+      window.ContentRecordEntryType.refresh();
+    }
 
     if (!payload.message) {
       setTimeout(function () {
@@ -362,6 +379,8 @@ $(function () {
     }
   };
 
+  var knowledgeAreasRequest = null;
+
   var reloadKnowledgeAreasForSelectedDate = function () {
     var classroom_id = null;
     if ($classroom.length && $classroom.is('select')) {
@@ -378,12 +397,22 @@ $(function () {
       return;
     }
 
-    $.getJSON(apiPaths.knowledgeAreasForRecordDate, {
+    if (knowledgeAreasRequest) {
+      knowledgeAreasRequest.abort();
+    }
+
+    knowledgeAreasRequest = $.getJSON(apiPaths.knowledgeAreasForRecordDate, {
       classroom_id: classroom_id,
       record_date: date
     }).done(function (payload) {
+      if ($recordDate.val() !== date) {
+        return;
+      }
       applyKnowledgeAreasToSelect(payload || { knowledge_areas: [], message: null });
-    }).fail(function () {
+    }).fail(function (xhr) {
+      if (xhr.statusText === 'abort' || $recordDate.val() !== date) {
+        return;
+      }
       toggleRecordDateAlert('Não foi possível carregar as áreas de conhecimento para a data selecionada. Tente novamente.');
     });
   };

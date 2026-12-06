@@ -1,12 +1,14 @@
 <% content_for :js do %>
   <%= javascript_include_tag 'list-contents' %>
   <%= javascript_include_tag 'views/discipline_content_records/form' %>
+  <%= javascript_include_tag 'views/content_records/entry_type_choice' %>
   <%= javascript_include_tag 'views/aee/content_record_prefill' if is_aee %>
 <% end %>
 
 <%= simple_form_for @discipline_content_record, url: polymorphic_path(@discipline_content_record, params.permit(:modal).to_h),
-      html: {
+        html: {
         class: 'smart-form',
+        multipart: true,
         id: 'discipline-content-record-form',
         data: {
           disciplines_for_record_date_url: disciplines_for_record_date_discipline_content_records_path,
@@ -74,6 +76,11 @@
         <% end %>
       </div>
 
+      <%= render 'content_records/entry_type_choice',
+            content_record: content_record,
+            status_url: entry_type_status_discipline_content_records_path(format: :json),
+            kind: 'discipline' %>
+
       <div class="row">
         <% unless params[:modal] == 'true' %>
           <div class="col col-sm-4">
@@ -119,6 +126,7 @@
       <% end %>
 
     </fieldset>
+    <div id="content-record-details">
     <fieldset>
       <legend><%= aee_label(:contents, @discipline_content_record.class.human_attribute_name(:contents)) %></legend>
       <% if content_record.object.errors[:contents].any? %>
@@ -238,7 +246,9 @@
                   required: f.object.decorator.daily_activities_required? %>
           </div>
         </div>
-    </fieldset>    
+    </fieldset>
+    <%= render 'content_records/attachments', f: content_record %>
+    </div>
   <% end %>
 
   <footer class="<%= 'content-record-form-actions' if params[:modal] == 'true' %>">

@@ -1,0 +1,20 @@
+pt-BR:
+  activerecord:
+    models:
+      content_record_attachment:
+        one: "Anexo do registro de conteúdo"
+        other: "Anexos do registro de conteúdo"
+    attributes:
+      content_record_attachment:
+        attachment: "Arquivo"
+        description: "Descrição"
+    errors:
+      models:
+        content_record_attachment:
+          attributes:
+            attachment:
+              in_between: "deve ter entre %{min} e %{max}"
+              spoofed_media_type: "tem uma extensão que não corresponde ao seu conteúdo"
+              less_than: "tamanho máximo por arquivo: %{count}"
+            description:
+              too_long: "deve ter no máximo %{count} caracteres"

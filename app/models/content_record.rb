@@ -16,6 +16,8 @@ class ContentRecord < ApplicationRecord
   belongs_to :teacher
   belongs_to :student, optional: true
 
+  has_enumeration_for :entry_type, with: ContentRecordEntryTypes, skip_validation: true
+
   attr_writer :unity_id
   attr_writer :contents_tags
   attr_writer :objectives_tags
@@ -28,9 +30,13 @@ class ContentRecord < ApplicationRecord
   deferred_has_many :contents, through: :content_records_contents
   has_many :objectives_content_records, dependent: :destroy
   deferred_has_many :objectives, through: :objectives_content_records
+  has_many :content_record_attachments, dependent: :destroy
 
   accepts_nested_attributes_for :contents
   accepts_nested_attributes_for :objectives, allow_destroy: true
+  accepts_nested_attributes_for :content_record_attachments,
+                                allow_destroy: true,
+                                reject_if: :blank_content_record_attachment?
 
   # validates_date :record_date, on_or_before: -> { Date.current }
   validates :unity_id, presence: true
@@ -40,6 +46,7 @@ class ContentRecord < ApplicationRecord
   validates :teacher, presence: true
   validate :at_least_one_content
   validate :student_required_when_aee
+  validate :attachments_total_size
 
   delegate :grades, :grade_ids, :first_grade, to: :classroom
 
@@ -117,6 +124,24 @@ class ContentRecord < ApplicationRecord
     errors.add(:student_id, :blank)
   end
 
+  def blank_content_record_attachment?(attrs)
+    values = attrs.to_h.with_indifferent_access
+
+    values[:id].blank? &&
+      values[:attachment].blank? &&
+      values[:attachment_cache].blank? &&
+      values[:description].blank?
+  end
+
+  def attachments_total_size
+    total = content_record_attachments.reject(&:marked_for_destruction?).sum do |item|
+      item.attachment&.file&.size.to_i
+    end
+    return if total <= 30_000_000
+
+    errors.add(:base, :attachments_total_size)
+  end
+
   def require_daily_activities_record?
     return false if general_configuration.require_daily_activities_record_does_not_require?
     return true if general_configuration.require_daily_activities_record_always?
@@ -136,5 +161,89 @@ class ContentRecord < ApplicationRecord
 
   def general_configuration
     @general_configuration ||= GeneralConfiguration.current
+  end
+
+  public
+
+  # Há aula de reposição nesta data para o professor e a turma.
+  # discipline_id, quando informado, limita à disciplina do registro.
+  def make_up_on_date?(discipline_id: nil)
+    return false if teacher_id.blank? || classroom.blank? || record_date.blank?
+
+    absences = TeacherAbsence.by_teacher(teacher_id)
+                             .with_make_up
+                             .where(make_up_date: record_date.to_date)
+                             .for_classroom_or_unity(classroom.id, classroom.unity_id)
+    absences = TeacherAbsence.scope_by_discipline(absences, discipline_id) if discipline_id.present?
+
+    absences.exists? || OptionalHoliday.make_up_on_date?(
+      classroom: classroom,
+      date: record_date,
+      unity_id: classroom.unity_id
+    )
+  end
+
+  def additional_entry?(type = entry_type)
+    [ContentRecordEntryTypes::MAKEUP, ContentRecordEntryTypes::EXTRA_ACTIVITY].include?(type.to_s)
+  end
+
+  def entry_type_label
+    return unless has_attribute?(:entry_type)
+
+    type = entry_type.to_s
+    return if type.blank? || type == ContentRecordEntryTypes::REGULAR
+
+    ContentRecordEntryTypes.t(type)
+  end
+
+  # existing_records são os outros lançamentos da mesma turma, data e disciplina/área.
+  # O segundo só entra como reposição (se houver reposição no dia) ou atividade extra.
+  # O primeiro, sem tipo, continua válido enquanto o outro já for o lançamento adicional.
+  def additional_entry_denial(existing_records, discipline_id: nil)
+    records = Array(existing_records)
+    return nil if records.empty?
+    return :limit_reached if records.size >= 2
+
+    case entry_type.to_s
+    when ContentRecordEntryTypes::EXTRA_ACTIVITY
+      return nil if persisted? && !entry_type_changed?
+      return :extra_activity_not_allowed unless extra_activity_allowed?
+
+      nil
+    when ContentRecordEntryTypes::MAKEUP
+      makeup_choice_denial(discipline_id)
+    else
+      other_type = records.first.content_record&.entry_type
+      return nil if additional_entry?(other_type)
+      return :limit_reached unless extra_activity_allowed? || make_up_on_date?(discipline_id: discipline_id)
+
+      :choice_required
+    end
+  end
+
+  def apply_additional_entry_error!(owner, denial)
+    case denial
+    when :makeup_not_scheduled
+      owner.errors.add(:base, :makeup_not_scheduled)
+      errors.add(:entry_type, :makeup_not_scheduled)
+    when :extra_activity_not_allowed
+      owner.errors.add(:base, :extra_activity_not_allowed)
+      errors.add(:entry_type, :extra_activity_not_allowed)
+    when :choice_required
+      owner.errors.add(:base, :entry_type_required)
+      errors.add(:entry_type, :choice_required)
+    end
+  end
+
+  def extra_activity_allowed?
+    GeneralConfiguration.allow_extra_activity_on_content_records?
+  end
+
+  def makeup_choice_denial(discipline_id)
+    return nil unless entry_type.to_s == ContentRecordEntryTypes::MAKEUP
+    return nil if persisted? && !entry_type_changed?
+    return nil if make_up_on_date?(discipline_id: discipline_id)
+
+    :makeup_not_scheduled
   end
 end

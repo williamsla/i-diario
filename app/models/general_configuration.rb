@@ -27,6 +27,10 @@ class GeneralConfiguration < ActiveRecord::Base
   validate :valid_type_of_teaching
   validate :daily_frequency_with_type_of_teaching
 
+  # A atualização parcial deixa a coluna de fora quando ela ainda não está no cache de
+  # colunas do processo. A auditoria registra a troca, mas o UPDATE só grava updated_at.
+  after_update :persist_extra_activity_flag
+
   belongs_to :employees_default_role, class_name: 'Role', foreign_key: 'employees_default_role_id'
 
   def self.current
@@ -56,6 +60,42 @@ class GeneralConfiguration < ActiveRecord::Base
 
     ActiveRecord::Type::Boolean.new.cast(current.block_modifications_after_last_step_ended)
   end
+
+  # Anexo de evidências no registro diário de conteúdo (disciplina e área).
+  # Sem a coluna, mantém o padrão de não exibir.
+  def self.show_attachment_on_content_records?
+    return false unless current.has_attribute?(:show_attachment_on_content_records)
+
+    ActiveRecord::Type::Boolean.new.cast(current.show_attachment_on_content_records)
+  end
+
+  # Segundo registro do dia como atividade extra. Desligado, só a reposição abre esse lançamento.
+  # Se o processo subiu antes da coluna existir, o objeto em memória não a enxerga e a
+  # leitura direta no banco evita tratar a opção como desligada.
+  def self.allow_extra_activity_on_content_records?
+    record = current
+    unless record.has_attribute?(:allow_extra_activity_on_content_records)
+      reset_column_information
+      ReportQueryCache.clear!
+      record = current
+    end
+
+    if record.has_attribute?(:allow_extra_activity_on_content_records)
+      return ActiveRecord::Type::Boolean.new.cast(record.allow_extra_activity_on_content_records)
+    end
+
+    read_extra_activity_flag_from_database
+  end
+
+  def self.read_extra_activity_flag_from_database
+    value = connection.select_value(
+      'SELECT allow_extra_activity_on_content_records FROM general_configurations ORDER BY id ASC LIMIT 1'
+    )
+    ActiveRecord::Type::Boolean.new.cast(value)
+  rescue ActiveRecord::StatementInvalid
+    false
+  end
+  private_class_method :read_extra_activity_flag_from_database
 
   # Ícone e mensagem do dashboard para componentes desconsiderados na aprovação.
   # Sem a coluna (antes da migration), mantém o comportamento atual de exibir.
@@ -105,6 +145,17 @@ class GeneralConfiguration < ActiveRecord::Base
   end
 
   private
+
+  def persist_extra_activity_flag
+    change = changes['allow_extra_activity_on_content_records']
+    change ||= previous_changes['allow_extra_activity_on_content_records']
+    return if change.blank?
+
+    value = ActiveRecord::Type::Boolean.new.cast(change.last)
+    self.class.where(id: id).update_all(allow_extra_activity_on_content_records: value)
+  rescue ActiveRecord::StatementInvalid
+    nil
+  end
 
   def daily_frequency_with_type_of_teaching
     return unless type_of_teaching

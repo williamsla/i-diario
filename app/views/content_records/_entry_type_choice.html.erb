@@ -1,0 +1,41 @@
+<style>
+  #content-record-details.is-locked {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  #entry-type-choice .entry-type-choice-btn.active {
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.15);
+  }
+</style>
+
+<%= content_record.hidden_field :entry_type, id: 'content-record-entry-type' %>
+<%= content_record_entry_type_badge(content_record.object) %>
+
+<% if content_record.object.new_record? %>
+  <div id="entry-type-choice" class="alert alert-warning" style="display: none; margin-top: 10px;"
+       data-status-url="<%= status_url %>"
+       data-kind="<%= kind %>"
+       data-with-makeup-message="<%= t('content_records.entry_type_choice.with_makeup') %>"
+       data-without-makeup-message="<%= t('content_records.entry_type_choice.without_makeup') %>"
+       data-blocked-message="<%= t('content_records.entry_type_choice.blocked') %>"
+       data-already-exists-message="<%= t('content_records.entry_type_choice.already_exists') %>">
+    <p id="entry-type-choice-message" style="margin-bottom: 8px;"></p>
+    <div>
+      <button type="button" class="btn btn-default entry-type-choice-btn no-confirm" data-entry-type="makeup" style="display: none;">
+        <%= t('content_records.entry_type_choice.makeup') %>
+      </button>
+      <button type="button" class="btn btn-default entry-type-choice-btn no-confirm" data-entry-type="extra_activity" style="display: none;">
+        <%= t('content_records.entry_type_choice.extra_activity') %>
+      </button>
+      <button type="button" class="btn btn-default entry-type-choice-btn no-confirm" data-entry-type="confirm_extra" style="display: none;">
+        <%= t('content_records.entry_type_choice.confirm_extra') %>
+      </button>
+      <button type="button" class="btn btn-default no-confirm" data-entry-type="cancel" style="display: none;">
+        <%= t('content_records.entry_type_choice.cancel') %>
+      </button>
+      <a href="#" id="entry-type-open-existing" style="display: none; margin-left: 8px;">
+        <%= t('content_records.entry_type_choice.open_existing') %>
+      </a>
+    </div>
+  </div>
+<% end %>

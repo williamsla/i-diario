@@ -21,5 +21,9 @@ pt-BR:
           attributes:
             knowledge_area_ids:
               knowledge_area_in_use: "já existe um registro de conteúdo para a área de conhecimento informada"
+            base:
+              entry_type_required: "informe se este lançamento é reposição ou atividade extra"
+              makeup_not_scheduled: "reposição só pode ser lançada quando há reposição marcada para este dia"
+              extra_activity_not_allowed: "atividade extra não está habilitada"
   messages:
     copy_succeed: 'Registro de conteúdo por área de conhecimento copiado com sucesso!'

@@ -28,6 +28,7 @@
                 @discipline_content_record.content_record.classroom,
                 @discipline_content_record.content_record.record_date
               ) %>
+          <%= content_record_entry_type_badge(@discipline_content_record.content_record) %>
         </div>
 
         <% if @allow_class_number %>
@@ -109,6 +110,7 @@
         </div>
       <% end %>
     </fieldset>
+    <%= render 'content_records/attachments', f: content_record %>
 
   <% end %>
 

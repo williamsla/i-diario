@@ -178,6 +178,14 @@ $(function () {
       var existingId = payload && payload.id;
 
       if (existingId) {
+        if (!isPersistedRecord && $('#entry-type-choice').length) {
+          loadContents();
+          if (window.ContentRecordEntryType) {
+            window.ContentRecordEntryType.refresh();
+          }
+          return;
+        }
+
         redirectToEdit(existingId);
         return;
       }
@@ -229,7 +237,13 @@ $(function () {
   });
 
   var syncSubmitButtonState = function () {
+    if ($form.data('entry-type-locked')) {
+      $form.find('input[type=submit]').prop('disabled', true).addClass('disabled');
+      return;
+    }
+
     if (isModalForm) {
+      $form.find('input[type=submit]').prop('disabled', false).removeClass('disabled');
       return;
     }
 
@@ -238,7 +252,7 @@ $(function () {
       return;
     }
 
-    $form.find('input[type=submit]').removeClass('disabled');
+    $form.find('input[type=submit]').prop('disabled', false).removeClass('disabled');
   };
 
   var toggleRecordDateAlert = function (message) {
@@ -316,6 +330,9 @@ $(function () {
     toggleRecordDateAlert(payload.message);
     toggleOptionalHolidayMakeupBadge(payload.makeup);
     countLessons();
+    if (window.ContentRecordEntryType) {
+      window.ContentRecordEntryType.refresh();
+    }
 
     if (options.reloadContents) {
       loadContents();
@@ -323,6 +340,8 @@ $(function () {
       loadContentsIfNeeded();
     }
   };
+
+  var disciplinesRequest = null;
 
   var reloadDisciplinesForSelectedDate = function (options) {
     options = options || {};
@@ -335,12 +354,22 @@ $(function () {
       return;
     }
 
-    $.getJSON(apiPaths.disciplinesForRecordDate, {
+    if (disciplinesRequest) {
+      disciplinesRequest.abort();
+    }
+
+    disciplinesRequest = $.getJSON(apiPaths.disciplinesForRecordDate, {
       classroom_id: classroom_id,
       record_date: date
     }).done(function (payload) {
+      if (getInputValue($recordDate) !== date) {
+        return;
+      }
       applyDisciplinesToSelect(payload || { disciplines: [], message: null }, options);
-    }).fail(function () {
+    }).fail(function (xhr) {
+      if (xhr.statusText === 'abort' || getInputValue($recordDate) !== date) {
+        return;
+      }
       toggleRecordDateAlert('Não foi possível carregar as disciplinas para a data selecionada. Tente novamente.');
     });
   };

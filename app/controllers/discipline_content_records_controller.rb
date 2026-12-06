@@ -5,9 +5,9 @@ class DisciplineContentRecordsController < ApplicationController
   has_scope :page, default: 1
   has_scope :per, default: 10
 
-  before_action :require_current_classroom, only: [:index, :new, :edit, :create, :update, :student_data]
+  before_action :require_current_classroom, only: [:index, :new, :edit, :create, :update, :student_data, :entry_type_status]
   before_action :require_current_teacher
-  before_action :require_current_classroom, only: [:index, :new, :create, :edit, :update, :student_data]
+  before_action :require_current_classroom, only: [:index, :new, :create, :edit, :update, :student_data, :entry_type_status]
   before_action :require_allow_to_modify_prev_years, only: [:create, :update, :destroy, :clone]
   before_action :set_number_of_classes, only: [:new, :create, :edit, :update, :show]
   before_action :set_allow_class_number, only: [:index, :new, :create, :edit, :update, :show]
@@ -110,6 +110,50 @@ class DisciplineContentRecordsController < ApplicationController
     candidates = teacher_records.presence || records
 
     render json: { id: candidates.first&.id }
+  end
+
+  def entry_type_status
+    authorize DisciplineContentRecord.new, :new?
+
+    classroom_id = params[:classroom_id].presence || current_user_classroom&.id
+    record_date = parse_lessons_board_date(params[:record_date])
+    discipline_id = params[:discipline_id].presence
+    student_id = params[:student_id].presence
+
+    if classroom_id.blank? || record_date.blank? || discipline_id.blank? || current_teacher.blank?
+      render json: {
+        existing_count: 0,
+        makeup: false,
+        extra_activity: GeneralConfiguration.allow_extra_activity_on_content_records?,
+        blocked: false,
+        existing_id: nil
+      }
+      return
+    end
+
+    query = DisciplineContentRecord
+            .by_teacher_id(current_teacher.id)
+            .by_classroom_id(classroom_id)
+            .by_date(record_date)
+            .by_discipline_id(discipline_id)
+            .by_student_id(student_id)
+
+    existing = query.order(:id).to_a
+    classroom = Classroom.find_by(id: classroom_id)
+    content_record = ContentRecord.new(
+      teacher_id: current_teacher.id,
+      classroom_id: classroom_id,
+      record_date: record_date
+    )
+    content_record.classroom = classroom
+
+    render json: {
+      existing_count: existing.size,
+      makeup: classroom.present? && content_record.make_up_on_date?(discipline_id: discipline_id),
+      extra_activity: GeneralConfiguration.allow_extra_activity_on_content_records?,
+      blocked: existing.size >= 2,
+      existing_id: existing.first&.id
+    }
   end
 
   def index
@@ -585,22 +629,41 @@ class DisciplineContentRecordsController < ApplicationController
   end
 
   def resource_params
+    # NÃO permitir content_ids e objective_ids aqui - são processados pelos métodos content_ids() e objective_ids()
+    # para evitar que o Rails processe automaticamente antes de nós sobrescrevermos
     params.require(:discipline_content_record).permit(
       :class_number,
       :discipline_id,
-      content_record_attributes: [
-        :id,
-        :unity_id,
-        :classroom_id,
-        :record_date,
-        :daily_activities_record,
-        :student_id,
-        :content,
-        :objective
-        # NÃO permitir content_ids e objective_ids aqui - são processados pelos métodos content_ids() e objective_ids()
-        # para evitar que o Rails processe automaticamente antes de nós sobrescrevermos
-      ]
+      content_record_attributes: content_record_attribute_keys
     )
+  end
+
+  def content_record_attribute_keys
+    keys = [
+      :id,
+      :unity_id,
+      :classroom_id,
+      :record_date,
+      :daily_activities_record,
+      :student_id,
+      :content,
+      :objective,
+      :entry_type
+    ]
+    keys << content_record_attachment_param_keys if GeneralConfiguration.show_attachment_on_content_records?
+    keys
+  end
+
+  def content_record_attachment_param_keys
+    {
+      content_record_attachments_attributes: [
+        :id,
+        :attachment,
+        :attachment_cache,
+        :description,
+        :_destroy
+      ]
+    }
   end
 
   def clone_params

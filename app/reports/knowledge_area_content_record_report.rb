@@ -288,7 +288,7 @@ class KnowledgeAreaContentRecordReport < BaseReport
   end
 
   def content_record_column_widths
-    date_width = [30 * 0.75, width_of('99/99/9', size: 8) + 8].max
+    date_width = content_record_date_column_width
     remaining_width = bounds.width - date_width
     other_columns = @show_daily_activities_in_knowledge_area_content_record_report ? 3 : 2
     other_width = remaining_width / other_columns
@@ -308,7 +308,7 @@ class KnowledgeAreaContentRecordReport < BaseReport
     ].reject(&:blank?).join("\n")
 
     row = [
-      make_cell(content: content_record.record_date.strftime('%d/%m'), size: 8, align: :left),
+      make_cell(content: content_record_date_text(content_record), size: 8, align: :left),
       make_cell(content: knowledge_area_and_content, size: 8, align: :left),
       make_cell(content: objective_cell_content(content_record), size: 7, align: :left)
     ]

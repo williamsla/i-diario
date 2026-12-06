@@ -14,6 +14,7 @@ pt-BR:
         record_date: "Data"
         student_id: "Aluno AEE"
         daily_activities_record: "Registro das atividades (Desdobramentos da prática pedagógica)"
+        entry_type: "Tipo do lançamento"
         contents: "Conteúdos"
         contents_tags: "Adicionar novo"
     errors:
@@ -22,3 +23,11 @@ pt-BR:
           attributes:
             contents:
               at_least_one_content: "Ao menos um conteúdo deve ser selecionado"
+            entry_type:
+              choice_required: "informe se este lançamento é reposição ou atividade extra"
+              makeup_not_scheduled: "reposição só pode ser lançada quando há reposição marcada para este dia"
+              extra_activity_not_allowed: "atividade extra não está habilitada"
+            base:
+              attachments_total_size: "A soma do tamanho dos arquivos anexados de uma vez não pode ultrapassar 30MB, revise os arquivos e tente novamente"
+            content_record_attachments:
+              invalid: "contém dados inválidos"

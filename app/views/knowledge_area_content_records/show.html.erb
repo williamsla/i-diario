@@ -33,6 +33,7 @@
                 @knowledge_area_content_record.content_record.classroom,
                 @knowledge_area_content_record.content_record.record_date
               ) %>
+          <%= content_record_entry_type_badge(@knowledge_area_content_record.content_record) %>
         </div>
         <div class="col col-sm-4">
           <% if f.object.decorator.show_experience_fields %>
@@ -79,7 +80,9 @@
           <% end %>
         </ul>
       </div>
+
     </fieldset>
+    <%= render 'content_records/attachments', f: content_record %>
 
   <% end %>
 

@@ -8,6 +8,8 @@ class GeneralConfigurationsController < ApplicationController
   end
 
   def update
+    GeneralConfiguration.reset_column_information
+    ReportQueryCache.clear!
     @general_configuration = GeneralConfiguration.current
     @general_configuration.attributes = permitted_attributes
 
@@ -63,6 +65,8 @@ class GeneralConfigurationsController < ApplicationController
       :allows_copy_experience_fields_in_lesson_plans,
       :group_children_education,
       :allow_class_number_on_content_records,
+      :show_attachment_on_content_records,
+      :allow_extra_activity_on_content_records,
       :descriptive_exams_semester_calendar_steps,
       :annual_conceptual_evaluation,
       :show_objectives,

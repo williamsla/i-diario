@@ -9,6 +9,7 @@
         <td class="record_date">
           <span class="record-date-value"><%= l(knowledge_area_content_record.content_record.record_date) %></span>
           <%= optional_holiday_makeup_badge(knowledge_area_content_record.content_record.classroom, knowledge_area_content_record.content_record.record_date) %>
+          <%= content_record_entry_type_badge(knowledge_area_content_record.content_record) %>
         </td>
         <% if is_aee %>
           <td><%= knowledge_area_content_record.content_record.student %></td>

@@ -1,0 +1,30 @@
+<tr class="nested-fields">
+  <td>
+    <% if f.object.attachment.present? %>
+      <div>
+        <%= link_to f.object.filename.presence || ContentRecordAttachment.human_attribute_name(:attachment),
+              f.object.attachment.url,
+              target: '_blank',
+              rel: 'noopener' %>
+      </div>
+    <% end %>
+    <% if action_name != 'show' %>
+      <%= f.input :attachment, label: false, as: :file, required: false %>
+      <%= f.hidden_field :attachment_cache %>
+    <% end %>
+  </td>
+  <td>
+    <%= f.input :description,
+          label: false,
+          required: false,
+          readonly: action_name == 'show',
+          placeholder: t('content_records.attachments.description_placeholder'),
+          input_html: { maxlength: ContentRecordAttachment::DESCRIPTION_MAX_LENGTH } %>
+  </td>
+  <% if action_name != 'show' %>
+    <td class="actions">
+      <%= f.hidden_field :id %>
+      <%= link_to_remove_association t('helpers.remove'), f, class: 'btn btn-danger btn-sm' %>
+    </td>
+  <% end %>
+</tr>

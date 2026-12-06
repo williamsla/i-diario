@@ -109,7 +109,6 @@ class DisciplineContentRecord < ActiveRecord::Base
   end
 
   def uniqueness_of_discipline_content_record
-    return if allow_class_number?
     return unless content_record.present? && content_record.classroom.present? && content_record.record_date.present?
 
     # Usa exists? que é mais eficiente e thread-safe
@@ -122,9 +121,17 @@ class DisciplineContentRecord < ActiveRecord::Base
 
     query = query.where.not(id: id) if persisted?
 
-    if query.exists?
+    existing = query.includes(:content_record).to_a
+    return if existing.empty?
+
+    denial = content_record.additional_entry_denial(existing, discipline_id: discipline_id)
+    return if denial.nil?
+
+    if denial == :limit_reached
       errors.add(:discipline_id, :discipline_in_use)
       Rails.logger.error "=== Validação de unicidade falhou para teacher_id: #{content_record.teacher_id}, classroom_id: #{content_record.classroom_id}, discipline_id: #{discipline_id}, date: #{content_record.record_date} ==="
+    else
+      content_record.apply_additional_entry_error!(self, denial)
     end
   end
 
@@ -140,8 +147,16 @@ class DisciplineContentRecord < ActiveRecord::Base
 
     discipline_content_records = discipline_content_records.where.not(id: id) if persisted?
 
-    if discipline_content_records.any?
+    existing = discipline_content_records.includes(:content_record).to_a
+    return if existing.blank?
+
+    denial = content_record.additional_entry_denial(existing, discipline_id: discipline_id)
+    return if denial.nil?
+
+    if denial == :limit_reached
       errors.add(:class_number, I18n.t('activerecord.errors.models.discipline_content_record.attributes.discipline_id.class_number_in_use'))
+    else
+      content_record.apply_additional_entry_error!(self, denial)
     end
   end
 

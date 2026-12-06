@@ -278,6 +278,7 @@ Rails.application.routes.draw do
         get :check_teacher_absence
         get :disciplines_for_record_date
         get :find_existing
+        get :entry_type_status
         get :student_data
       end
     end
@@ -286,6 +287,7 @@ Rails.application.routes.draw do
         post :clone
         get :knowledge_areas_for_record_date
         get :find_existing
+        get :entry_type_status
         get :student_data
       end
     end

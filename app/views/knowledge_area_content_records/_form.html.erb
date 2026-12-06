@@ -1,12 +1,14 @@
 <% content_for :js do %>
   <%= javascript_include_tag 'list-contents' %>
   <%= javascript_include_tag 'views/knowledge_area_content_records/form' %>
+  <%= javascript_include_tag 'views/content_records/entry_type_choice' %>
   <%= javascript_include_tag 'views/aee/content_record_prefill' if is_aee %>
 <% end %>
 
 <%= simple_form_for @knowledge_area_content_record, url: polymorphic_path(@knowledge_area_content_record, params.permit(:modal).to_h),
-      html: {
+        html: {
         class: 'smart-form',
+        multipart: true,
         id: 'knowledge-area-content-record-form',
         data: {
           knowledge_areas_for_record_date_url: knowledge_areas_for_record_date_knowledge_area_content_records_path,
@@ -97,6 +99,11 @@
         <% end %>
       </div>
 
+      <%= render 'content_records/entry_type_choice',
+            content_record: content_record,
+            status_url: entry_type_status_knowledge_area_content_records_path(format: :json),
+            kind: 'knowledge_area' %>
+
       <% if is_aee %>
         <div class="alert alert-info fade in" id="aee-pei-context" style="display:none"
              data-goals-label="<%= t('aee.fields.pei_context_goals') %>"
@@ -109,6 +116,8 @@
         </div>
       <% end %>
 
+    </fieldset>
+    <div id="content-record-details">
       <div class="row">
         <div class="col col-sm-12">
           <%= content_record.input :daily_activities_record, as: :text,
@@ -118,7 +127,6 @@
         </div>
       </div>
 
-    </fieldset>
     <fieldset>
       <legend>
         <%= aee_label(:contents, @knowledge_area_content_record.class.human_attribute_name(:contents)) %>
@@ -235,6 +243,8 @@
           </div>
         <% end %>
     </fieldset>
+    <%= render 'content_records/attachments', f: content_record %>
+      </div>
 
   <% end %>
 
