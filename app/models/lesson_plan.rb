@@ -19,7 +19,7 @@ class LessonPlan < ApplicationRecord
   belongs_to :student, optional: true
 
   has_one :discipline_lesson_plan
-  has_one :knowledge_area_lesson_plan
+  has_one :knowledge_area_lesson_plan, inverse_of: :lesson_plan
 
   has_many :contents_lesson_plans, dependent: :destroy
   deferred_has_many :contents, through: :contents_lesson_plans
@@ -130,8 +130,16 @@ class LessonPlan < ApplicationRecord
 
   def student_required_when_aee
     return unless AeeDetectable.classroom_aee?(classroom)
+    return if linked_to_knowledge_area_lesson_plan?
     return if student_id.present?
 
     errors.add(:student_id, :blank)
+  end
+
+  def linked_to_knowledge_area_lesson_plan?
+    reflection = association(:knowledge_area_lesson_plan)
+    return reflection.target.present? if reflection.loaded?
+
+    persisted? && knowledge_area_lesson_plan.present?
   end
 end

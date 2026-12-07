@@ -29,7 +29,7 @@ class TeachingPlan < ApplicationRecord
   has_many :teaching_plan_attachments, dependent: :destroy
 
   has_one :discipline_teaching_plan, dependent: :restrict_with_error
-  has_one :knowledge_area_teaching_plan, dependent: :restrict_with_error
+  has_one :knowledge_area_teaching_plan, dependent: :restrict_with_error, inverse_of: :teaching_plan
   has_one :aee_teaching_plan_detail, inverse_of: :teaching_plan, dependent: :destroy
 
   accepts_nested_attributes_for :contents, allow_destroy: true
@@ -184,8 +184,16 @@ class TeachingPlan < ApplicationRecord
 
   def student_required_when_aee
     return unless aee?
+    return if linked_to_knowledge_area_teaching_plan?
     return if student_id.present?
 
     errors.add(:student_id, :blank)
+  end
+
+  def linked_to_knowledge_area_teaching_plan?
+    reflection = association(:knowledge_area_teaching_plan)
+    return reflection.target.present? if reflection.loaded?
+
+    persisted? && knowledge_area_teaching_plan.present?
   end
 end

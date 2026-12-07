@@ -140,7 +140,7 @@ RSpec.describe TeachingPlan, type: :model do
     end
 
     context 'when grade is AEE' do
-      it 'requires a student' do
+      it 'requires a student on plans that are not by knowledge area' do
         TeachingPlan.any_instance.stub(:yearly?).and_return(true)
         grade = build(:grade, description: 'AEE')
         subject.grade = grade
@@ -148,6 +148,18 @@ RSpec.describe TeachingPlan, type: :model do
 
         expect(subject).not_to be_valid
         expect(subject.errors[:student_id]).to be_present
+      end
+
+      it 'allows a blank student on knowledge area teaching plans' do
+        TeachingPlan.any_instance.stub(:yearly?).and_return(true)
+        grade = build(:grade, description: 'AEE')
+        subject.grade = grade
+        subject.student = nil
+        KnowledgeAreaTeachingPlan.new(teaching_plan: subject)
+
+        subject.valid?
+
+        expect(subject.errors[:student_id]).to be_blank
       end
     end
 

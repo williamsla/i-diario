@@ -58,7 +58,7 @@
         <% if is_aee %>
           <div class="col col-sm-4">
             <%= teaching_plan_form.input :student_id, as: :select2, elements: @students || [],
-                  required: true %>
+                  required: false %>
           </div>
         <% end %>
 

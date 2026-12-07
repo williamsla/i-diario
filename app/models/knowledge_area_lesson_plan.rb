@@ -11,7 +11,7 @@ class KnowledgeAreaLessonPlan < ActiveRecord::Base
   audited
   has_associated_audits
 
-  belongs_to :lesson_plan, dependent: :destroy
+  belongs_to :lesson_plan, dependent: :destroy, inverse_of: :knowledge_area_lesson_plan
 
   before_destroy :valid_for_destruction?
 

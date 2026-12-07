@@ -48,7 +48,7 @@
         <div class="row">
           <div class="col col-sm-4">
             <%= lesson_plan.input :student_id, as: :select2, elements: @students || [],
-                  required: is_aee %>
+                  required: false %>
           </div>
         </div>
       <% end %>

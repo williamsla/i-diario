@@ -11,7 +11,7 @@ class KnowledgeAreaTeachingPlan < ApplicationRecord
   audited
   has_associated_audits
 
-  belongs_to :teaching_plan, dependent: :destroy
+  belongs_to :teaching_plan, dependent: :destroy, inverse_of: :knowledge_area_teaching_plan
   has_many :knowledge_area_teaching_plan_knowledge_areas, dependent: :destroy
   has_many :knowledge_areas, through: :knowledge_area_teaching_plan_knowledge_areas
 
