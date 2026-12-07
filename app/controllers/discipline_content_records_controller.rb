@@ -33,7 +33,7 @@ class DisciplineContentRecordsController < ApplicationController
     message = if blocked && classroom_id.present? && record_date.present?
                 classroom = Classroom.find_by(id: classroom_id)
                 if classroom.present? && optional_holiday_blocks_frequency?(classroom: classroom, date: record_date, period: classroom.period)
-                  I18n.t('discipline_content_records.create.blocked_by_optional_holiday')
+                  optional_holiday_content_block_message(classroom, record_date)
                 else
                   I18n.t('discipline_content_records.create.blocked_by_teacher_absence')
                 end
@@ -268,7 +268,10 @@ class DisciplineContentRecordsController < ApplicationController
 
     if optional_holiday_blocks_content_record?(@discipline_content_record)
       set_options_by_user
-      flash.now[:alert] = I18n.t('discipline_content_records.create.blocked_by_optional_holiday')
+      flash.now[:alert] = optional_holiday_content_block_message(
+        @discipline_content_record.content_record.classroom,
+        @discipline_content_record.content_record.record_date
+      )
       return render :new
     end
 
@@ -453,7 +456,10 @@ class DisciplineContentRecordsController < ApplicationController
 
     if optional_holiday_blocks_content_record?(@discipline_content_record)
       set_options_by_user
-      flash.now[:alert] = I18n.t('discipline_content_records.create.blocked_by_optional_holiday')
+      flash.now[:alert] = optional_holiday_content_block_message(
+        @discipline_content_record.content_record.classroom,
+        @discipline_content_record.content_record.record_date
+      )
       return render :new
     end
 
@@ -510,6 +516,17 @@ class DisciplineContentRecordsController < ApplicationController
       unity_id: cr.classroom&.unity_id,
       period: nil
     )
+  end
+
+  def optional_holiday_content_block_message(classroom, date)
+    makeup_dates = OptionalHoliday.make_up_dates_on_holiday(
+      classroom: classroom,
+      date: date,
+      period: classroom&.period
+    )
+    suffix = makeup_dates.present? ? ": #{makeup_dates.map { |makeup_date| I18n.l(makeup_date) }.join(' e ')}" : ''
+
+    I18n.t('discipline_content_records.create.blocked_by_optional_holiday', make_up_date: suffix)
   end
 
   def optional_holiday_blocks_content_record?(discipline_content_record)

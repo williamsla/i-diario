@@ -180,6 +180,23 @@ class OptionalHoliday < ApplicationRecord
       .any? { |holiday| holiday.applies_to_period?(period_to_match) && holiday_applies_to_unity?(holiday, unity_id) }
   end
 
+  def self.make_up_dates_on_holiday(classroom:, date:, period: nil, unity_id: nil)
+    classroom = classroom.is_a?(Classroom) ? classroom : Classroom.find_by(id: classroom)
+    return [] if classroom.blank? || date.blank?
+
+    period_to_match = period.presence || classroom.period
+    unity_id ||= classroom.unity_id
+    date = date.to_date
+
+    by_year(classroom.year.to_i)
+      .by_holiday_date(date)
+      .includes(:optional_holiday_unity_makeups, :optional_holiday_course_makeups)
+      .select { |holiday| holiday.applies_to_period?(period_to_match) && holiday_applies_to_unity?(holiday, unity_id) }
+      .flat_map { |holiday| makeup_dates_for_classroom(holiday, classroom, unity_id) }
+      .uniq
+      .sort
+  end
+
   def self.holiday_dates_for(classroom:, start_date:, end_date:, period: nil, unity_id: nil)
     classroom = classroom.is_a?(Classroom) ? classroom : Classroom.find_by(id: classroom)
     return Set.new if classroom.blank?

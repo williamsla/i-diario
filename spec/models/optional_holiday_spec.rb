@@ -146,6 +146,50 @@ RSpec.describe OptionalHoliday, type: :model do
     end
   end
 
+  describe '.make_up_dates_on_holiday' do
+    let(:unity) { create(:unity) }
+    let(:classroom) { create(:classroom, unity: unity, period: Periods::VESPERTINE, year: Date.current.year) }
+    let(:holiday_date) { Date.current }
+    let(:make_up_date) { Date.current + 2.days }
+
+    it 'returns the replacement date of the holiday that blocks the classroom' do
+      create(
+        :optional_holiday,
+        year: classroom.year,
+        holiday_date: holiday_date,
+        make_up_date: make_up_date,
+        periods: %w[2],
+        makeup_scope: OptionalHolidayMakeupScope::MUNICIPAL
+      )
+
+      dates = described_class.make_up_dates_on_holiday(
+        classroom: classroom,
+        date: holiday_date,
+        period: Periods::VESPERTINE
+      )
+
+      expect(dates).to eq([make_up_date])
+    end
+
+    it 'returns no date when the replacement has not been informed' do
+      create(
+        :optional_holiday,
+        year: classroom.year,
+        holiday_date: holiday_date,
+        periods: %w[2],
+        makeup_scope: OptionalHolidayMakeupScope::BY_SCHOOL
+      )
+
+      dates = described_class.make_up_dates_on_holiday(
+        classroom: classroom,
+        date: holiday_date,
+        period: Periods::VESPERTINE
+      )
+
+      expect(dates).to eq([])
+    end
+  end
+
   describe '.make_up_dates_for' do
     let(:unity) { create(:unity) }
     let(:classroom) { create(:classroom, unity: unity, period: Periods::VESPERTINE, year: Date.current.year) }
