@@ -125,6 +125,8 @@ class ContentRecord < ApplicationRecord
   end
 
   def blank_content_record_attachment?(attrs)
+    return true unless additional_entry?
+
     values = attrs.to_h.with_indifferent_access
 
     values[:id].blank? &&
