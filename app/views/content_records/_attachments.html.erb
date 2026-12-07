@@ -1,5 +1,5 @@
-<% if GeneralConfiguration.show_attachment_on_content_records? && (f.object.new_record? || f.object.additional_entry?) %>
-  <fieldset id="content-record-attachments-section"<%= ' style="display: none;"'.html_safe unless f.object.additional_entry? %>>
+<% if GeneralConfiguration.show_attachment_on_content_records? %>
+  <fieldset id="content-record-attachments-section">
     <legend><%= t('content_records.attachments.legend') %></legend>
     <!-- <p class="help-block"><%= t('content_records.attachments.hint') %></p> -->
 

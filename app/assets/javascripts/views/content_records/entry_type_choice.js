@@ -43,22 +43,9 @@ $(function () {
     return $alert.length && !$alert.hasClass('hidden');
   };
 
-  var syncAttachments = function () {
-    var $section = $('#content-record-attachments-section');
-    if (!$section.length) {
-      return;
-    }
-
-    var type = $hidden.val();
-    var visible = type === 'makeup' || type === 'extra_activity';
-    $section.toggle(visible);
-    $section.find(':input').prop('disabled', !visible);
-  };
-
   var setLocked = function (locked) {
     $details.toggleClass('is-locked', !!locked);
     $form.data('entry-type-locked', !!locked);
-    syncAttachments();
 
     var $submit = $form.find('input[type=submit], button[type=submit]');
     if (locked || dateBlocked()) {
@@ -279,6 +266,5 @@ $(function () {
   });
 
   window.ContentRecordEntryType = { refresh: refresh };
-  syncAttachments();
   refresh();
 });
