@@ -281,8 +281,7 @@ class KnowledgeAreaContentRecordsController < ApplicationController
     @knowledge_area_content_record = KnowledgeAreaContentRecord.find(params[:id])
     @knowledge_area_content_record.assign_attributes(resource_params)
     @knowledge_area_content_record.knowledge_area_ids = parsed_knowledge_area_ids
-    @knowledge_area_content_record.content_record.content_ids = content_ids
-    @knowledge_area_content_record.content_record.objective_ids = objective_ids
+    assign_content_and_objective_ids(@knowledge_area_content_record.content_record)
     @knowledge_area_content_record.teacher_id = current_teacher_id
     @knowledge_area_content_record.content_record.current_user = current_user
 
@@ -380,6 +379,25 @@ class KnowledgeAreaContentRecordsController < ApplicationController
       .by_classroom_id(@classrooms.map(&:id))
       .order_by_classroom
       .ordered)
+  end
+
+  # Se a edição não reenviar os itens já salvos, mantém conteúdos e objetivos.
+  def assign_content_and_objective_ids(content_record)
+    return if content_record.blank?
+
+    submitted_content_ids = Array(content_ids).reject(&:blank?)
+    submitted_objective_ids = Array(objective_ids).reject(&:blank?)
+
+    if submitted_content_ids.present?
+      content_record.content_ids = submitted_content_ids
+      content_record.objective_ids = submitted_objective_ids
+      return
+    end
+
+    return if content_record.content_records_contents.exists?
+
+    content_record.content_ids = []
+    content_record.objective_ids = submitted_objective_ids
   end
 
   def content_ids

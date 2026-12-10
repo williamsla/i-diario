@@ -218,10 +218,25 @@ $(function () {
     });
   };
 
+  var keepLoadedListItem = function ($item) {
+    return $item.hasClass('manual') ||
+      $item.hasClass('saved') ||
+      $item.find('input[type=checkbox]').prop('checked');
+  };
+
+  var removeReloadedListItems = function (selector) {
+    $(selector).children('.list-group-item').each(function () {
+      var $item = $(this);
+      if (!keepLoadedListItem($item)) {
+        $item.remove();
+      }
+    });
+  };
+
   var clearContentsAndObjectivesLists = function () {
     if (isPersistedRecord) {
-      $('#contents-list .list-group-item:not(.manual)').remove();
-      $('#objectives-list .list-group-item:not(.manual)').remove();
+      removeReloadedListItems('#contents-list');
+      removeReloadedListItems('#objectives-list');
     } else {
       $('#contents-list .list-group-item').remove();
       $('#objectives-list .list-group-item').remove();
@@ -420,7 +435,7 @@ $(function () {
 
   var handleFetchContentsSuccess = function(data){
     if (isPersistedRecord) {
-      $('#contents-list .list-group-item:not(.manual)').remove();
+      removeReloadedListItems('#contents-list');
     }
     
     // Adiciona os novos conteúdos retornados pelo servidor
@@ -468,7 +483,7 @@ $(function () {
 
   var handleFetchObjectivesSuccess = function(data){
     if (isPersistedRecord) {
-      $('#objectives-list .list-group-item:not(.manual)').remove();
+      removeReloadedListItems('#objectives-list');
     }
 
     // Adiciona os novos objetivos retornados pelo servidor
@@ -563,9 +578,30 @@ $(function () {
     loadContents();
   };
 
-  $knowledgeArea.on('change', function(){
+  var knowledgeAreaKey = function () {
+    var value = $knowledgeArea.val();
+    if (value == null || value === '') {
+      return '';
+    }
+    if (_.isArray(value)) {
+      return value.slice().sort().join(',');
+    }
+    return String(value);
+  };
+
+  var lastKnowledgeAreaKey = knowledgeAreaKey();
+
+  var reloadContentsIfKnowledgeAreaChanged = function () {
+    var key = knowledgeAreaKey();
+    if (key === lastKnowledgeAreaKey) {
+      return;
+    }
+
+    lastKnowledgeAreaKey = key;
     loadContents();
-  });
+  };
+
+  $knowledgeArea.on('change', reloadContentsIfKnowledgeAreaChanged);
 
   var handleStudentSelectionChange = function () {
     var studentId = String($student.val() || '');
@@ -587,9 +623,7 @@ $(function () {
   
   // Também escuta o evento select2:select para garantir que funciona
   $knowledgeArea.on('select2:select select2:unselect', function(){
-    setTimeout(function() {
-      loadContents();
-    }, 100);
+    setTimeout(reloadContentsIfKnowledgeAreaChanged, 100);
   });
 
   // Sempre recarrega conteúdos e objetivos quando a data mudar
