@@ -66,6 +66,7 @@ $(function () {
   // Registro novo: limpa a lista inteira ao trocar data/disciplina.
   // Edição: preserva .manual (salvos/usuário) e só substitui itens vindos do plano via AJAX.
   var isPersistedRecord = !!$('#discipline_content_record_content_record_attributes_id').val();
+  var lastDisciplineId = '';
   var currentRecordId = $form.attr('data-record-id') || $form.data('recordId') || null;
   var lastStudentId = String(getStudentValue());
   var redirectingToExisting = false;
@@ -201,10 +202,25 @@ $(function () {
     });
   };
 
+  var keepLoadedListItem = function ($item) {
+    return $item.hasClass('manual') ||
+      $item.hasClass('saved') ||
+      $item.find('input[type=checkbox]').prop('checked');
+  };
+
+  var removeReloadedListItems = function (selector) {
+    $(selector).children('.list-group-item').each(function () {
+      var $item = $(this);
+      if (!keepLoadedListItem($item)) {
+        $item.remove();
+      }
+    });
+  };
+
   var clearContentsAndObjectivesLists = function () {
     if (isPersistedRecord) {
-      $('#contents-list .list-group-item:not(.manual)').remove();
-      $('#objectives-list .list-group-item:not(.manual)').remove();
+      removeReloadedListItems('#contents-list');
+      removeReloadedListItems('#objectives-list');
     } else {
       $('#contents-list .list-group-item').remove();
       $('#objectives-list .list-group-item').remove();
@@ -224,6 +240,8 @@ $(function () {
 
     return $input.val();
   };
+
+  lastDisciplineId = String(getInputValue($discipline) || '');
 
   $classroom.on('change', function () {
     var classroom_id = getInputValue($classroom);
@@ -377,7 +395,7 @@ $(function () {
 
   var handleFetchContentsSuccess = function (data) {
     if (isPersistedRecord) {
-      $('#contents-list .list-group-item:not(.manual)').remove();
+      removeReloadedListItems('#contents-list');
     }
 
     // Adiciona os novos conteúdos retornados pelo servidor
@@ -419,7 +437,7 @@ $(function () {
 
   var handleFetchObjectivesSuccess = function (data) {
     if (isPersistedRecord) {
-      $('#objectives-list .list-group-item:not(.manual)').remove();
+      removeReloadedListItems('#objectives-list');
     }
 
     // Adiciona os novos objetivos retornados pelo servidor
@@ -483,6 +501,14 @@ $(function () {
   };
 
   $discipline.on('change', function () {
+    var disciplineId = String(getInputValue($discipline) || '');
+    if (disciplineId === lastDisciplineId) {
+      countLessons();
+      checkTeacherAbsenceForContent();
+      return;
+    }
+
+    lastDisciplineId = disciplineId;
     loadContents();
     countLessons();
     checkTeacherAbsenceForContent();

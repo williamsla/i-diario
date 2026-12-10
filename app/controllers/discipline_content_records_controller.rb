@@ -374,13 +374,7 @@ class DisciplineContentRecordsController < ApplicationController
   def update
     @discipline_content_record = DisciplineContentRecord.find(params[:id])
     @discipline_content_record.assign_attributes(resource_params)
-    
-    # Limpa qualquer conteúdo que possa ter sido processado automaticamente pelo accepts_nested_attributes_for
-    @discipline_content_record.content_record.content_records_contents.clear
-    @discipline_content_record.content_record.objectives_content_records.clear
-    # Garantir que apenas os conteúdos e objetivos enviados sejam salvos
-    @discipline_content_record.content_record.content_ids = content_ids
-    @discipline_content_record.content_record.objective_ids = objective_ids
+    assign_content_and_objective_ids(@discipline_content_record.content_record)
     @discipline_content_record.content_record.teacher = current_teacher
     @discipline_content_record.content_record.origin = OriginTypes::WEB
     @discipline_content_record.teacher_id = current_teacher_id
@@ -583,6 +577,27 @@ class DisciplineContentRecordsController < ApplicationController
     flash.now[:alert] = t('errors.daily_frequencies.class_numbers_required_when_not_global_absence')
 
     false
+  end
+
+  # A troca da associação só acontece no save. Não apagar os vínculos antes:
+  # se o formulário não reenviar os itens (a lista foi recarregada na edição),
+  # o registro perderia conteúdos e objetivos mesmo com a validação falhando.
+  def assign_content_and_objective_ids(content_record)
+    return if content_record.blank?
+
+    submitted_content_ids = content_ids
+    submitted_objective_ids = objective_ids
+
+    if submitted_content_ids.present?
+      content_record.content_ids = submitted_content_ids
+      content_record.objective_ids = submitted_objective_ids
+      return
+    end
+
+    return if content_record.content_records_contents.exists?
+
+    content_record.content_ids = []
+    content_record.objective_ids = submitted_objective_ids
   end
 
   def content_ids
