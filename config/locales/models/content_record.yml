@@ -29,5 +29,6 @@ pt-BR:
               extra_activity_not_allowed: "atividade extra não está habilitada"
             base:
               attachments_total_size: "A soma do tamanho dos arquivos anexados de uma vez não pode ultrapassar 30MB, revise os arquivos e tente novamente"
+              attachment_copy_failed: "Não foi possível ler a evidência anexada. Selecione o arquivo novamente e salve."
             content_record_attachments:
               invalid: "contém dados inválidos"
