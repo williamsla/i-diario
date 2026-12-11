@@ -130,6 +130,7 @@ module Api
               id: student.id,
               name: student.display_name.presence || student.name.to_s,
               api_code: student.api_code,
+              birth_date: student.birth_date&.iso8601,
               classroom_id: classroom.id,
               classroom: classroom.description,
               classroom_api_code: classroom.api_code,
