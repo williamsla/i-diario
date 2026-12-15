@@ -324,7 +324,9 @@ class ConceptualExam < ActiveRecord::Base
   end
 
   # A data do lançamento pode ser o último dia da etapa. O conceito vale se a
-  # enturmação cruzou qualquer dia do período da etapa selecionada.
+  # enturmação cruzou qualquer dia do período conferido.
+  # Na avaliação anual o registro fica na 1ª etapa, mas o aluno pode ter
+  # chegado depois: a conferência usa o ano letivo inteiro.
   def student_studied_any_day_in_step?
     start_at, end_at = selected_step_period
     return false if start_at.blank? || end_at.blank?
@@ -336,8 +338,18 @@ class ConceptualExam < ActiveRecord::Base
   end
 
   def selected_step_period
+    year_period = annual_conceptual_year_period
+    return year_period if year_period.present?
+
     current_step = step if classroom.present?
     return [current_step.start_at, current_step.end_at] if current_step.present?
     return [recorded_at, recorded_at] if recorded_at.present?
+  end
+
+  def annual_conceptual_year_period
+    return unless GeneralConfiguration.annual_conceptual_evaluation?
+    return if classroom.blank?
+
+    steps_fetcher.school_year_period
   end
 end

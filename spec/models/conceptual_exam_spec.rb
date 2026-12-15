@@ -99,6 +99,38 @@ RSpec.describe ConceptualExam, type: :model do
 
         expect(subject.errors[:base]).to include(expected_message)
       end
+
+      it 'permite o lançamento anual quando o aluno chegou depois da 1ª etapa' do
+        GeneralConfiguration.current.update!(annual_conceptual_evaluation: true)
+        ReportQueryCache.clear!
+
+        steps = StepsFetcher.new(subject.classroom).steps
+        first_step = steps.first
+        later_step = steps.second
+        subject.step_id = first_step.id
+        subject.step_number = first_step.step_number
+        subject.recorded_at = first_step.end_at
+        enrollment_classroom.update!(joined_at: later_step.start_at.to_date.to_s, left_at: '')
+
+        subject.valid?
+
+        expect(subject.errors[:base]).not_to include(expected_message)
+      end
+
+      it 'bloqueia o lançamento anual se o aluno não cursou nenhum dia do ano' do
+        GeneralConfiguration.current.update!(annual_conceptual_evaluation: true)
+        ReportQueryCache.clear!
+
+        first_step = StepsFetcher.new(subject.classroom).steps.first
+        subject.step_id = first_step.id
+        subject.step_number = first_step.step_number
+        subject.recorded_at = first_step.end_at
+        enrollment_classroom.update!(left_at: (first_step.start_at.to_date - 1.day).to_s)
+
+        subject.valid?
+
+        expect(subject.errors[:base]).to include(expected_message)
+      end
     end
 
     context 'recorded_at validations' do

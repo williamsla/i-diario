@@ -3,6 +3,8 @@ pt-BR:
     title: 'Relatório de avaliação conceitual'
     not_available: 'Relatório de avaliação conceitual não disponível para esta configuração.'
     pdf_title: 'Relatório de avaliação conceitual'
+    annual_step: 'Anual'
+    annual_step_period: 'Anual (%{start_at} a %{end_at})'
     form:
       legend: 'Selecione a turma e a etapa'
       generate: 'Gerar'

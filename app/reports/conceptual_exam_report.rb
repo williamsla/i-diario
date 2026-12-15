@@ -55,7 +55,7 @@ class ConceptualExamReport < BaseReport
     )
 
     info_cell = make_cell(
-      content: "#{ConceptualExam.human_attribute_name(:classroom)}: #{@classroom.description}\n#{ConceptualExam.human_attribute_name(:step)}: #{@step}",
+      content: "#{ConceptualExam.human_attribute_name(:classroom)}: #{@classroom.description}\n#{ConceptualExam.human_attribute_name(:step)}: #{step_label}",
       size: 10,
       leading: 1.5,
       valign: :center,
@@ -174,6 +174,19 @@ class ConceptualExamReport < BaseReport
 
   def footer
     page_footer(draw_datetime: true)
+  end
+
+  def step_label
+    return @step.to_s unless GeneralConfiguration.annual_conceptual_evaluation?
+
+    year_period = StepsFetcher.new(@classroom).school_year_period
+    return I18n.t('conceptual_exam_report.annual_step') if year_period.blank?
+
+    I18n.t(
+      'conceptual_exam_report.annual_step_period',
+      start_at: I18n.l(year_period.first.to_date),
+      end_at: I18n.l(year_period.last.to_date)
+    )
   end
 
   def concept_display_name(classroom, student, value)

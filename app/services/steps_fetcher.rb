@@ -7,6 +7,13 @@ class StepsFetcher
     school_calendar_steps
   end
 
+  def school_year_period
+    year_steps = steps
+    return if year_steps.blank?
+
+    [year_steps.first.start_at, year_steps.last.end_at]
+  end
+
   def step(step_number)
     step_by_number(step_number)
   end

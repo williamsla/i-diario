@@ -24,19 +24,31 @@ class ConceptualExamReportDataFetcher
 
   attr_reader :classroom, :step, :teacher_id
 
+  # No modo anual o relatório é pedido com a 1ª etapa, mas a lista é de quem
+  # cursou qualquer dia do ano. Quem chegou na 3ª etapa entra junto.
+  def enrollment_period
+    if GeneralConfiguration.annual_conceptual_evaluation?
+      year_period = StepsFetcher.new(classroom).school_year_period
+      return year_period if year_period.present?
+    end
+
+    [step.start_at, step.end_at]
+  end
+
   def fetch_students
+    start_at, end_at = enrollment_period
     enrolled_ids = ConceptualExamStudentEnrollments.new(
       classroom: classroom,
       discipline: nil,
-      start_at: step.start_at,
-      end_at: step.end_at
+      start_at: start_at,
+      end_at: end_at
     ).student_enrollments.map(&:student_id)
 
     # Série conceitual (ou numérica e conceitual) precisa entrar mesmo quando o
     # filtro antigo de score_type só reconhecia a regra exatamente "conceito".
     active_ids = StudentEnrollmentClassroom
       .by_classroom(classroom.id)
-      .by_date_range(step.start_at, step.end_at)
+      .by_date_range(start_at, end_at)
       .active
       .joins(student_enrollment: :student)
       .merge(StudentEnrollment.status_attending)
