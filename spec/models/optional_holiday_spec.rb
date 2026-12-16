@@ -100,6 +100,53 @@ RSpec.describe OptionalHoliday, type: :model do
     end
   end
 
+  describe '.format_pending_dates' do
+    let(:holiday_date) { Date.new(2025, 10, 7) }
+    let(:first_makeup) { Date.new(2025, 10, 11) }
+    let(:second_makeup) { Date.new(2025, 10, 13) }
+    let(:regular_date) { Date.new(2025, 10, 14) }
+
+    it 'groups alternative makeup dates of the same holiday' do
+      expect(
+        described_class.format_pending_dates(
+          [first_makeup, second_makeup, regular_date],
+          groups: [{ holiday_date: holiday_date, dates: [first_makeup, second_makeup] }],
+          regular_dates: [regular_date]
+        )
+      ).to eq([
+        '11/10/2025 ou 13/10/2025 (reposição de 07/10)',
+        '14/10/2025'
+      ])
+    end
+
+    it 'keeps the regular class and the makeup choice as separate pending items' do
+      expect(
+        described_class.format_pending_dates(
+          [first_makeup, second_makeup, regular_date],
+          groups: [{ holiday_date: holiday_date, dates: [first_makeup, second_makeup] }],
+          regular_dates: [first_makeup, regular_date]
+        )
+      ).to eq([
+        '11/10/2025 (aula normal)',
+        '11/10/2025 ou 13/10/2025 (reposição de 07/10)',
+        '14/10/2025'
+      ])
+    end
+
+    it 'shows one school day that is also the only makeup date as two records' do
+      expect(
+        described_class.format_pending_dates(
+          [first_makeup],
+          groups: [{ holiday_date: holiday_date, dates: [first_makeup] }],
+          regular_dates: [first_makeup]
+        )
+      ).to eq([
+        '11/10/2025 (aula normal)',
+        '11/10/2025 (reposição)'
+      ])
+    end
+  end
+
   describe '#applies_to_period?' do
     let(:holiday) { build(:optional_holiday, periods: %w[2]) }
 
@@ -312,6 +359,52 @@ RSpec.describe OptionalHoliday, type: :model do
       )
 
       expect(dates).to include(course_date)
+      expect(dates).not_to include(make_up_date)
+    end
+
+    it 'returns every general makeup date informed by the school' do
+      holiday = create(
+        :optional_holiday,
+        year: classroom.year,
+        holiday_date: holiday_date,
+        periods: %w[2],
+        makeup_scope: OptionalHolidayMakeupScope::BY_SCHOOL
+      )
+      later_date = make_up_date + 7.days
+      create(:optional_holiday_unity_makeup, optional_holiday: holiday, unity: unity, make_up_date: make_up_date)
+      create(:optional_holiday_unity_makeup, optional_holiday: holiday, unity: unity, make_up_date: later_date)
+
+      expect(holiday.make_up_dates_for(unity.id)).to eq([make_up_date, later_date])
+      expect(
+        described_class.sibling_make_up_dates(classroom: classroom, date: make_up_date, period: Periods::VESPERTINE)
+      ).to eq([later_date])
+    end
+
+    it 'uses only the course dates when the course has its own list' do
+      course = create(:course)
+      course_classroom = create(:classroom, unity: unity, period: Periods::VESPERTINE, year: classroom.year)
+      create(:classrooms_grade, classroom: course_classroom, grade: create(:grade, course: course))
+      first_course_date = make_up_date + 3.days
+      second_course_date = make_up_date + 10.days
+      holiday = create(
+        :optional_holiday,
+        year: classroom.year,
+        holiday_date: holiday_date - 2.days,
+        periods: %w[2],
+        makeup_scope: OptionalHolidayMakeupScope::BY_SCHOOL
+      )
+      create(:optional_holiday_unity_makeup, optional_holiday: holiday, unity: unity, make_up_date: make_up_date)
+      create(:optional_holiday_unity_makeup, optional_holiday: holiday, unity: unity, course: course, make_up_date: first_course_date)
+      create(:optional_holiday_unity_makeup, optional_holiday: holiday, unity: unity, course: course, make_up_date: second_course_date)
+
+      dates = described_class.make_up_dates_for(
+        classroom: course_classroom,
+        start_date: holiday_date - 2.days,
+        end_date: second_course_date,
+        period: Periods::VESPERTINE
+      )
+
+      expect(dates).to include(first_course_date, second_course_date)
       expect(dates).not_to include(make_up_date)
     end
   end

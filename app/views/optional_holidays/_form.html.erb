@@ -29,10 +29,12 @@
 
       <div id="optional_holiday_municipal_makeup">
         <div class="row">
-          <div class="col col-sm-4">
-            <%= f.input :make_up_date, as: :date,
-              hint: t('activerecord.attributes.optional_holiday.make_up_date_hint'),
-              input_html: { id: 'optional_holiday_make_up_date', value: (@optional_holiday.make_up_date.present? ? l(@optional_holiday.make_up_date) : nil) } %>
+          <div class="col col-sm-12">
+            <label><%= OptionalHoliday.human_attribute_name(:make_up_date) %></label>
+            <p class="help-block"><%= t('activerecord.attributes.optional_holiday.make_up_date_hint') %></p>
+            <%= render 'makeup_date_list',
+                  field_name: 'optional_holiday[make_up_dates][]',
+                  dates: optional_holiday_general_date_values(@optional_holiday) %>
           </div>
         </div>
         <%= render 'course_makeups' %>
@@ -92,9 +94,11 @@
       </div>
 
       <div class="row">
-        <div class="col col-sm-4">
-          <%= f.input :make_up_date, as: :date, required: true,
-            input_html: { id: 'optional_holiday_make_up_date', value: (@optional_holiday.make_up_date.present? ? l(@optional_holiday.make_up_date) : nil) } %>
+        <div class="col col-sm-12">
+          <label><%= OptionalHoliday.human_attribute_name(:make_up_date) %></label>
+          <%= render 'makeup_date_list',
+                field_name: 'optional_holiday[make_up_dates][]',
+                dates: optional_holiday_general_date_values(@optional_holiday) %>
         </div>
       </div>
       <%= render 'course_makeups' %>
@@ -137,11 +141,45 @@
         }
       }
 
+      function bindMakeupDates(root) {
+        root.addEventListener('click', function (event) {
+          var addButton = event.target.closest('.js-add-makeup-date');
+          if (addButton) {
+            event.preventDefault();
+            var box = addButton.closest('[data-makeup-dates]');
+            var row = box.querySelector('.js-makeup-date-row');
+            var clone = row.cloneNode(true);
+            var input = clone.querySelector('input');
+            input.value = '';
+            input.classList.remove('hasDatepicker');
+            input.removeAttribute('id');
+            box.insertBefore(clone, addButton);
+            if (window.jQuery && jQuery.fn.datepicker) {
+              jQuery(input).datepicker();
+            }
+            return;
+          }
+
+          var removeButton = event.target.closest('.js-remove-makeup-date');
+          if (!removeButton) return;
+
+          event.preventDefault();
+          var dateRow = removeButton.closest('.js-makeup-date-row');
+          var container = dateRow.parentNode;
+          if (container.querySelectorAll('.js-makeup-date-row').length === 1) {
+            dateRow.querySelector('input').value = '';
+          } else {
+            container.removeChild(dateRow);
+          }
+        });
+      }
+
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
       } else {
         init();
       }
+      bindMakeupDates(document);
     })();
   </script>
 <% end %>

@@ -16,6 +16,7 @@ class DailyFrequenciesController < ApplicationController
     @daily_frequency.frequency_date = Time.zone.today
 
     set_options_by_user
+    @daily_frequency.discipline = @disciplines.first if Array(@disciplines).one?
 
     @period = @admin_or_teacher ? current_teacher_period : set_options_by_classroom
     @class_numbers = []
@@ -173,8 +174,8 @@ class DailyFrequenciesController < ApplicationController
 
     @period = @admin_or_teacher ? params[:daily_frequency][:period] : set_options_by_classroom
 
-    if optional_holiday_blocks_daily_frequency?(@daily_frequency)
-      redirect_to new_daily_frequency_path, alert: I18n.t('daily_frequencies.create.blocked_by_optional_holiday')
+    if (alert = optional_holiday_frequency_alert(@daily_frequency))
+      redirect_to new_daily_frequency_path, alert: alert
       return
     end
 
@@ -192,8 +193,8 @@ class DailyFrequenciesController < ApplicationController
         return
       end
 
-      if optional_holiday_blocks_daily_frequency?(@daily_frequency)
-        redirect_to new_daily_frequency_path, alert: I18n.t('daily_frequencies.create.blocked_by_optional_holiday')
+      if (alert = optional_holiday_frequency_alert(@daily_frequency))
+        redirect_to new_daily_frequency_path, alert: alert
         return
       end
 
@@ -219,8 +220,8 @@ class DailyFrequenciesController < ApplicationController
           return
         end
 
-        if optional_holiday_blocks_daily_frequency?(@daily_frequency)
-          redirect_to new_daily_frequency_path, alert: I18n.t('daily_frequencies.create.blocked_by_optional_holiday')
+        if (alert = optional_holiday_frequency_alert(@daily_frequency))
+          redirect_to new_daily_frequency_path, alert: alert
           return
         end
 
@@ -382,8 +383,8 @@ class DailyFrequenciesController < ApplicationController
         return
       end
 
-      if optional_holiday_blocks_daily_frequency?(frequency_for_check)
-        redirect_to new_daily_frequency_path, alert: I18n.t('daily_frequencies.create.blocked_by_optional_holiday')
+      if (alert = optional_holiday_frequency_alert(frequency_for_check))
+        redirect_to new_daily_frequency_path, alert: alert
         return
       end
 
@@ -1134,7 +1135,7 @@ class DailyFrequenciesController < ApplicationController
                 else
                   []
                 end
-    make_up_disciplines = disciplines_for_make_up_date(disciplines, classroom, frequency_date)
+    make_up_disciplines = disciplines_for_make_up_date(disciplines, classroom, frequency_date, recorded: :frequency)
     available_disciplines = merge_scheduled_with_make_up(scheduled, make_up_disciplines)
     return { disciplines: available_disciplines, message: nil } if available_disciplines.present?
 
@@ -1191,7 +1192,10 @@ class DailyFrequenciesController < ApplicationController
     has_linked_discipline_on_schedule = (schedule_ids & discipline_ids).present?
 
     return { available: true, message: nil } if has_linked_discipline_on_schedule
-    return { available: true, message: nil } if teacher_has_make_up_on_date?(classroom: classroom, date: frequency_date)
+    return { available: true, message: nil } if teacher_make_up_absences_on_date(classroom: classroom, date: frequency_date).exists?
+    return { available: true, message: nil } if optional_holiday_disciplines_for_make_up_date(
+      disciplines, classroom, frequency_date, recorded: :frequency
+    ).present?
     return { available: true, message: nil } if teacher_has_discipline_without_lessons_board_allocation?(
       classroom,
       discipline_ids
@@ -1216,7 +1220,8 @@ class DailyFrequenciesController < ApplicationController
   end
 
   def build_general_schedule_availability_result(classroom:, frequency_date:)
-    return { available: true, message: nil } if teacher_has_make_up_on_date?(classroom: classroom, date: frequency_date)
+    return { available: true, message: nil } if teacher_make_up_absences_on_date(classroom: classroom, date: frequency_date).exists?
+    return { available: true, message: nil } if optional_holiday_general_makeup_open?(classroom, frequency_date)
 
     teacher_discipline_ids = teacher_discipline_ids_for_classroom(classroom)
     schedule_ids = schedule_discipline_ids_for_classroom_weekday(
@@ -1450,6 +1455,26 @@ class DailyFrequenciesController < ApplicationController
       date: daily_frequency.frequency_date,
       period: daily_frequency.period
     )
+  end
+
+  def optional_holiday_frequency_alert(daily_frequency)
+    if optional_holiday_blocks_daily_frequency?(daily_frequency)
+      optional_holiday_frequency_block_message(daily_frequency)
+    elsif optional_holiday_frequency_already_recorded?(daily_frequency)
+      I18n.t('daily_frequencies.create.optional_holiday_already_recorded')
+    end
+  end
+
+  def optional_holiday_frequency_block_message(daily_frequency)
+    classroom = daily_frequency.classroom || Classroom.find_by(id: daily_frequency.classroom_id)
+    makeup_dates = OptionalHoliday.make_up_dates_on_holiday(
+      classroom: classroom,
+      date: daily_frequency.frequency_date,
+      period: daily_frequency.period.presence || classroom&.period
+    )
+    suffix = makeup_dates.present? ? ": #{makeup_dates.map { |date| I18n.l(date) }.join(', ')}" : ''
+
+    I18n.t('daily_frequencies.create.blocked_by_optional_holiday', make_up_date: suffix)
   end
 
   def existing_frequencies_for_date?

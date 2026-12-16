@@ -9,14 +9,11 @@ $(function(){
 
   function formatPendingDates(dates) {
     return _.map(dates, function (date) {
-      var suffix = ' (' + makeupLabel + ')';
-      if (date && date.indexOf(suffix) !== -1) {
-        return '<span class="pending-date pending-date--makeup">' +
-          date.replace(suffix, '') +
-          ' <span class="optional-holiday-makeup-label">(' + makeupLabel + ')</span>' +
-          '</span>';
+      var safe = _.escape(date);
+      if (date && date.indexOf(makeupLabel) !== -1) {
+        return '<span class="pending-date pending-date--makeup">' + safe + '</span>';
       }
-      return date;
+      return safe;
     }).join(', ');
   }
 

@@ -380,7 +380,16 @@ $(function () {
     });
     var previousDiscipline = getInputValue($discipline);
     $discipline.select2({ data: selectedDisciplines });
-    if (previousDiscipline && _.find(selectedDisciplines, function (d) { return String(d.id) === String(previousDiscipline); })) {
+    if (selectedDisciplines.length === 1) {
+      var onlyDisciplineId = selectedDisciplines[0].id;
+      var alreadySelected = String(previousDiscipline) === String(onlyDisciplineId);
+      // select2('val', id, true) dispara click() e abre a lista. O change nativo
+      // atualiza aulas sem abrir o dropdown.
+      $discipline.select2('val', onlyDisciplineId);
+      if (!alreadySelected) {
+        $discipline.trigger({ type: 'change', val: String(onlyDisciplineId) });
+      }
+    } else if (previousDiscipline && _.find(selectedDisciplines, function (d) { return String(d.id) === String(previousDiscipline); })) {
       $discipline.select2('val', previousDiscipline);
     } else {
       $discipline.val('').trigger('change');

@@ -27,7 +27,7 @@
               <i class="fa fa-exclamation-triangle text-warning"></i>
               <%= t('views.optional_holidays.index.make_up_date_pending') %>
             <% else %>
-              <%= l(@optional_holiday.make_up_date) %>
+              <%= optional_holiday_format_dates(@optional_holiday.general_make_up_dates) %>
             <% end %>
           </td>
         </tr>
@@ -42,8 +42,8 @@
             <th><%= t('views.optional_holidays.show.course_makeups') %></th>
             <td>
               <ul class="list-unstyled" style="margin-bottom: 0;">
-                <% @optional_holiday.optional_holiday_course_makeups.sort_by { |makeup| makeup.course&.description.to_s }.each do |makeup| %>
-                  <li><%= makeup.course&.description %>: <%= makeup.make_up_date.present? ? l(makeup.make_up_date) : '-' %></li>
+                <% optional_holiday_course_date_lines(@optional_holiday.optional_holiday_course_makeups).each do |description, dates| %>
+                  <li><%= description %>: <%= optional_holiday_format_dates(dates) %></li>
                 <% end %>
               </ul>
             </td>
@@ -53,9 +53,9 @@
         <tr>
           <th><%= t('views.optional_holidays.show.school_make_up_date') %></th>
           <td>
-            <% makeup_date = current_unity ? @optional_holiday.make_up_date_for(current_unity.id) : nil %>
-            <% if makeup_date.present? %>
-              <%= l(makeup_date) %>
+            <% makeup_dates = current_unity ? @optional_holiday.general_make_up_dates_for(current_unity.id) : [] %>
+            <% if makeup_dates.present? %>
+              <%= optional_holiday_format_dates(makeup_dates) %>
             <% else %>
               <i class="fa fa-exclamation-triangle text-warning"></i>
               <%= t('views.optional_holidays.index.make_up_date_pending') %>
@@ -75,27 +75,28 @@
             <th><%= t('views.optional_holidays.show.course_makeups') %></th>
             <td>
               <ul class="list-unstyled" style="margin-bottom: 0;">
-                <% school_course_makeups.sort_by { |makeup| makeup.course&.description.to_s }.each do |makeup| %>
-                  <li><%= makeup.course&.description %>: <%= makeup.make_up_date.present? ? l(makeup.make_up_date) : '-' %></li>
+                <% optional_holiday_course_date_lines(school_course_makeups).each do |description, dates| %>
+                  <li><%= description %>: <%= optional_holiday_format_dates(dates) %></li>
                 <% end %>
               </ul>
             </td>
           </tr>
         <% end %>
-        <% general_unity_makeups = @optional_holiday.optional_holiday_unity_makeups.select { |makeup| makeup.persisted? && makeup.course_id.nil? } %>
-        <% if administrator? && general_unity_makeups.any? %>
+        <% unity_makeups = @optional_holiday.optional_holiday_unity_makeups.select(&:persisted?).group_by(&:unity_id) %>
+        <% if administrator? && unity_makeups.any? %>
           <tr>
             <th><%= t('views.optional_holidays.show.unity_makeups') %></th>
             <td>
               <ul class="list-unstyled" style="margin-bottom: 0;">
-                <% general_unity_makeups.each do |makeup| %>
+                <% unity_makeups.each_value do |rows| %>
+                  <% general_dates = rows.select { |makeup| makeup.course_id.nil? }.map(&:make_up_date) %>
                   <li>
-                    <%= makeup.unity.name %>: <%= makeup.make_up_date.present? ? l(makeup.make_up_date) : '-' %>
-                    <% course_makeups = @optional_holiday.course_specific_makeups_for(makeup.unity_id) %>
+                    <%= rows.first.unity.name %>: <%= optional_holiday_format_dates(general_dates) || t('views.optional_holidays.index.make_up_date_pending') %>
+                    <% course_makeups = rows.select { |makeup| makeup.course_id.present? } %>
                     <% if course_makeups.any? %>
                       <ul>
-                        <% course_makeups.sort_by { |course_makeup| course_makeup.course&.description.to_s }.each do |course_makeup| %>
-                          <li><%= course_makeup.course&.description %>: <%= course_makeup.make_up_date.present? ? l(course_makeup.make_up_date) : '-' %></li>
+                        <% optional_holiday_course_date_lines(course_makeups).each do |description, dates| %>
+                          <li><%= description %>: <%= optional_holiday_format_dates(dates) %></li>
                         <% end %>
                       </ul>
                     <% end %>

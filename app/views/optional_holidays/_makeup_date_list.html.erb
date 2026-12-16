@@ -1,0 +1,19 @@
+<div class="optional-holiday-makeup-dates" data-makeup-dates>
+  <%= hidden_field_tag field_name, '', id: nil %>
+  <% visible_dates = Array(dates).presence || [''] %>
+  <% visible_dates.each_with_index do |date, index| %>
+    <div class="optional-holiday-makeup-dates__row js-makeup-date-row">
+      <%= text_field_tag field_name, date,
+            id: "makeup_date_#{index}_#{field_name.gsub(/\W/, '')}",
+            class: 'string datepicker form-control optional-holiday-course-makeups__date',
+            placeholder: 'dd/mm/aaaa',
+            autocomplete: 'off' %>
+      <button type="button" class="btn btn-danger btn-sm js-remove-makeup-date">
+        <%= t('views.optional_holidays.form.remove_make_up_date') %>
+      </button>
+    </div>
+  <% end %>
+  <button type="button" class="btn btn-success btn-sm js-add-makeup-date">
+    <%= t('views.optional_holidays.form.add_make_up_date') %>
+  </button>
+</div>

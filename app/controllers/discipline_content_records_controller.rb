@@ -266,12 +266,9 @@ class DisciplineContentRecordsController < ApplicationController
       return render :new
     end
 
-    if optional_holiday_blocks_content_record?(@discipline_content_record)
+    if (alert = optional_holiday_content_alert(@discipline_content_record))
       set_options_by_user
-      flash.now[:alert] = optional_holiday_content_block_message(
-        @discipline_content_record.content_record.classroom,
-        @discipline_content_record.content_record.record_date
-      )
+      flash.now[:alert] = alert
       return render :new
     end
 
@@ -395,6 +392,12 @@ class DisciplineContentRecordsController < ApplicationController
       return render :edit
     end
 
+    if optional_holiday_content_already_recorded?(@discipline_content_record)
+      set_options_by_user
+      flash.now[:alert] = I18n.t('discipline_content_records.create.optional_holiday_already_recorded')
+      return render :edit
+    end
+
     if @discipline_content_record.save
       if params[:modal] == 'true'
         render html: "<script>window.parent.postMessage({ action: 'closeContentModalAndReload' }, '*');</script>".html_safe, layout: false
@@ -448,12 +451,9 @@ class DisciplineContentRecordsController < ApplicationController
       return render :new
     end
 
-    if optional_holiday_blocks_content_record?(@discipline_content_record)
+    if (alert = optional_holiday_content_alert(@discipline_content_record))
       set_options_by_user
-      flash.now[:alert] = optional_holiday_content_block_message(
-        @discipline_content_record.content_record.classroom,
-        @discipline_content_record.content_record.record_date
-      )
+      flash.now[:alert] = alert
       return render :new
     end
 
@@ -512,13 +512,22 @@ class DisciplineContentRecordsController < ApplicationController
     )
   end
 
+  def optional_holiday_content_alert(discipline_content_record)
+    if optional_holiday_blocks_content_record?(discipline_content_record)
+      content_record = discipline_content_record.content_record
+      optional_holiday_content_block_message(content_record.classroom, content_record.record_date)
+    elsif optional_holiday_content_already_recorded?(discipline_content_record)
+      I18n.t('discipline_content_records.create.optional_holiday_already_recorded')
+    end
+  end
+
   def optional_holiday_content_block_message(classroom, date)
     makeup_dates = OptionalHoliday.make_up_dates_on_holiday(
       classroom: classroom,
       date: date,
       period: classroom&.period
     )
-    suffix = makeup_dates.present? ? ": #{makeup_dates.map { |makeup_date| I18n.l(makeup_date) }.join(' e ')}" : ''
+    suffix = makeup_dates.present? ? ": #{makeup_dates.map { |makeup_date| I18n.l(makeup_date) }.join(', ')}" : ''
 
     I18n.t('discipline_content_records.create.blocked_by_optional_holiday', make_up_date: suffix)
   end

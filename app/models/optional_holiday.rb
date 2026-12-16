@@ -14,6 +14,7 @@ class OptionalHoliday < ApplicationRecord
   has_many :optional_holiday_attachments, dependent: :destroy
   has_many :optional_holiday_unity_makeups, dependent: :destroy
   has_many :optional_holiday_course_makeups, dependent: :destroy
+  has_many :optional_holiday_general_makeups, dependent: :destroy
   has_many :school_calendar_events, dependent: :destroy
 
   accepts_nested_attributes_for :optional_holiday_attachments, allow_destroy: true
@@ -67,44 +68,66 @@ class OptionalHoliday < ApplicationRecord
   end
 
   def pending_make_up?
-    makeup_scope_municipal? && make_up_date.blank?
+    makeup_scope_municipal? && general_make_up_dates.blank?
+  end
+
+  def make_up_dates_for(unity_id, course_id: nil)
+    if course_id.present?
+      specific = specific_make_up_dates_for(unity_id, course_id)
+      return specific if specific.any?
+    end
+
+    general_make_up_dates_for(unity_id)
   end
 
   def make_up_date_for(unity_id, course_id: nil)
-    if course_id.present?
-      specific = specific_make_up_for(unity_id, course_id)
-      return specific.make_up_date if specific&.make_up_date.present?
-    end
-
-    general_make_up_date_for(unity_id)
+    make_up_dates_for(unity_id, course_id: course_id).min
   end
 
-  def general_make_up_date_for(unity_id)
-    return make_up_date if makeup_scope_municipal?
+  def general_make_up_dates
+    dates = optional_holiday_general_makeups.map(&:make_up_date).compact.map(&:to_date)
+    dates << make_up_date.to_date if make_up_date.present?
+    dates.uniq.sort
+  end
 
-    general_unity_makeup_for(unity_id)&.make_up_date
+  def general_make_up_dates_for(unity_id)
+    return general_make_up_dates if makeup_scope_municipal?
+
+    optional_holiday_unity_makeups.select { |makeup|
+      makeup.unity_id == unity_id.to_i && makeup.course_id.nil? && makeup.make_up_date.present?
+    }.map { |makeup| makeup.make_up_date.to_date }.uniq.sort
   end
 
   def equivalent_weekday_for(unity_id, course_id: nil)
-    if course_id.present?
-      specific = specific_make_up_for(unity_id, course_id)
-      return specific.equivalent_weekday if specific
-    end
+    records = if course_id.present?
+                specific_make_up_records_for(unity_id, course_id).presence
+              end
+    records ||= if makeup_scope_municipal?
+                  optional_holiday_general_makeups.select { |makeup| makeup.make_up_date.present? }
+                else
+                  optional_holiday_unity_makeups.select { |makeup|
+                    makeup.unity_id == unity_id.to_i && makeup.course_id.nil? && makeup.make_up_date.present?
+                  }
+                end
+    return equivalent_weekday if records.blank? && makeup_scope_municipal?
 
-    return equivalent_weekday if makeup_scope_municipal?
-
-    general_unity_makeup_for(unity_id)&.equivalent_weekday
+    record = records.find { |makeup| makeup.equivalent_weekday.present? }
+    record&.equivalent_weekday
   end
 
-  def specific_make_up_for(unity_id, course_id)
+  def specific_make_up_records_for(unity_id, course_id)
     course_id = course_id.to_i
     if makeup_scope_municipal?
-      optional_holiday_course_makeups.detect { |makeup| makeup.course_id == course_id }
+      optional_holiday_course_makeups.select { |makeup| makeup.course_id == course_id && makeup.make_up_date.present? }
     else
-      optional_holiday_unity_makeups.detect do |makeup|
-        makeup.unity_id == unity_id.to_i && makeup.course_id == course_id
+      optional_holiday_unity_makeups.select do |makeup|
+        makeup.unity_id == unity_id.to_i && makeup.course_id == course_id && makeup.make_up_date.present?
       end
     end
+  end
+
+  def specific_make_up_dates_for(unity_id, course_id)
+    specific_make_up_records_for(unity_id, course_id).map { |makeup| makeup.make_up_date.to_date }.uniq.sort
   end
 
   def general_unity_makeup_for(unity_id, build: false)
@@ -190,7 +213,7 @@ class OptionalHoliday < ApplicationRecord
 
     by_year(classroom.year.to_i)
       .by_holiday_date(date)
-      .includes(:optional_holiday_unity_makeups, :optional_holiday_course_makeups)
+      .includes(:optional_holiday_unity_makeups, :optional_holiday_course_makeups, :optional_holiday_general_makeups)
       .select { |holiday| holiday.applies_to_period?(period_to_match) && holiday_applies_to_unity?(holiday, unity_id) }
       .flat_map { |holiday| makeup_dates_for_classroom(holiday, classroom, unity_id) }
       .uniq
@@ -231,7 +254,7 @@ class OptionalHoliday < ApplicationRecord
     end_at = end_date.to_date
 
     by_year(classroom.year.to_i)
-      .includes(:optional_holiday_unity_makeups, :optional_holiday_course_makeups)
+      .includes(:optional_holiday_unity_makeups, :optional_holiday_course_makeups, :optional_holiday_general_makeups)
       .each_with_object([]) do |holiday, entries|
       next unless holiday.applies_to_period?(period_to_match)
       next unless holiday_applies_to_unity?(holiday, unity_id)
@@ -253,7 +276,7 @@ class OptionalHoliday < ApplicationRecord
     date = date.to_date
 
     by_year(classroom.year.to_i)
-      .includes(:optional_holiday_unity_makeups, :optional_holiday_course_makeups)
+      .includes(:optional_holiday_unity_makeups, :optional_holiday_course_makeups, :optional_holiday_general_makeups)
       .any? do |holiday|
       next false unless holiday.applies_to_period?(period_to_match)
       next false unless holiday_applies_to_unity?(holiday, unity_id)
@@ -271,7 +294,7 @@ class OptionalHoliday < ApplicationRecord
     date = date.to_date
 
     by_year(classroom.year.to_i)
-      .includes(:optional_holiday_unity_makeups, :optional_holiday_course_makeups)
+      .includes(:optional_holiday_unity_makeups, :optional_holiday_course_makeups, :optional_holiday_general_makeups)
       .select do |holiday|
       holiday.applies_to_period?(period_to_match) &&
         holiday_applies_to_unity?(holiday, unity_id) &&
@@ -305,15 +328,76 @@ class OptionalHoliday < ApplicationRecord
   def self.format_pending_date(date, makeup_dates = [])
     return if date.blank?
 
-    formatted = date.respond_to?(:strftime) ? date.strftime('%d/%m/%Y') : date.to_s
+    formatted = format_date(date)
     return formatted if makeup_dates.blank?
 
-    date_value = date.respond_to?(:to_date) ? date.to_date : Date.parse(date.to_s)
-    makeup_set = Array(makeup_dates).map { |makeup_date|
-      makeup_date.respond_to?(:to_date) ? makeup_date.to_date : Date.parse(makeup_date.to_s)
-    }.to_set
-
+    date_value = coerce_date(date)
+    makeup_set = normalize_dates(makeup_dates).to_set
     makeup_set.include?(date_value) ? "#{formatted} (#{makeup_label})" : formatted
+  end
+
+  # Datas do mesmo ponto entram juntas. Se a data também é aula da turma,
+  # a aula fica na lista e a reposição aparece como outro registro.
+  def self.format_pending_dates(dates, groups: [], regular_dates: [], makeup_dates: [])
+    pending = normalize_dates(dates)
+    regular = normalize_dates(regular_dates).to_set
+    pending_set = pending.to_set
+    consumed = Set.new
+    items = []
+
+    Array(groups).each do |group|
+      holiday_date = coerce_date(group[:holiday_date] || group['holiday_date'])
+      group_dates = normalize_dates(group[:dates] || group['dates']).select { |date| pending_set.include?(date) }
+      next if group_dates.empty?
+
+      group_dates.each { |date| consumed << date }
+      regular_in_group = group_dates.select { |date| regular.include?(date) }
+      items << {
+        sort_date: regular_in_group.max || group_dates.first,
+        kind: 1,
+        text: makeup_group_text(group_dates, holiday_date)
+      }
+    end
+
+    pending.each do |date|
+      if consumed.include?(date)
+        next unless regular.include?(date)
+
+        items << { sort_date: date, kind: 0, text: "#{format_date(date)} (#{regular_class_label})" }
+      else
+        label_dates = regular.include?(date) ? [] : makeup_dates
+        items << { sort_date: date, kind: 0, text: format_pending_date(date, label_dates) }
+      end
+    end
+
+    items.sort_by { |item| [item[:sort_date], item[:kind]] }.map { |item| item[:text] }
+  end
+
+  def self.regular_class_label
+    I18n.t('optional_holidays.regular_class_label')
+  end
+
+  def self.format_date(date)
+    coerce_date(date).strftime('%d/%m/%Y')
+  end
+
+  def self.makeup_group_text(dates, holiday_date)
+    formatted = dates.map { |date| format_date(date) }
+    return "#{formatted.first} (#{makeup_label})" if dates.size < 2 || holiday_date.blank?
+
+    holiday = holiday_date.strftime(dates.all? { |date| date.year == holiday_date.year } ? '%d/%m' : '%d/%m/%Y')
+    "#{formatted.join(' ou ')} (#{I18n.t('optional_holidays.makeup_group_label', date: holiday)})"
+  end
+
+  def self.normalize_dates(dates)
+    Array(dates).map { |date| coerce_date(date) }.compact.uniq.sort
+  end
+
+  def self.coerce_date(date)
+    return if date.blank?
+    return date.to_date if date.respond_to?(:to_date)
+
+    Date.parse(date.to_s)
   end
 
   def self.equivalent_weekday_for_make_up(holiday_date, make_up_date)
@@ -334,12 +418,72 @@ class OptionalHoliday < ApplicationRecord
   end
   private_class_method :holiday_applies_to_unity?
 
+  def self.sibling_make_up_dates(classroom:, date:, period: nil, unity_id: nil)
+    classroom = classroom.is_a?(Classroom) ? classroom : Classroom.find_by(id: classroom)
+    return [] if classroom.blank? || date.blank?
+
+    period_to_match = period.presence || classroom.period
+    unity_id ||= classroom.unity_id
+    date = date.to_date
+
+    by_year(classroom.year.to_i)
+      .includes(:optional_holiday_unity_makeups, :optional_holiday_course_makeups, :optional_holiday_general_makeups)
+      .flat_map { |holiday|
+        next [] unless holiday.applies_to_period?(period_to_match)
+        next [] unless holiday_applies_to_unity?(holiday, unity_id)
+
+        dates = makeup_dates_for_classroom(holiday, classroom, unity_id).map(&:to_date)
+        dates.include?(date) ? dates : []
+      }
+      .uniq
+      .reject { |makeup_date| makeup_date == date }
+  end
+
+  def self.frequency_recorded_on?(classroom:, dates:, discipline_id: nil)
+    return false if classroom.blank? || dates.blank?
+
+    scope = DailyFrequency.by_classroom_id(classroom.id).where(frequency_date: dates)
+    if discipline_id.present?
+      scope.by_discipline_id(discipline_id).exists?
+    else
+      scope.general_frequency.exists?
+    end
+  end
+
+  def self.content_discipline_ids_recorded_on(classroom:, dates:)
+    return [] if classroom.blank? || dates.blank?
+
+    DisciplineContentRecord.joins(:content_record)
+                           .where(content_records: { classroom_id: classroom.id, record_date: dates })
+                           .distinct
+                           .pluck(:discipline_id)
+  end
+
+  def self.content_discipline_recorded_on?(classroom:, dates:, discipline_id:, except_id: nil)
+    return false if discipline_id.blank?
+
+    scope = DisciplineContentRecord.joins(:content_record)
+                                   .where(discipline_id: discipline_id)
+                                   .where(content_records: { classroom_id: classroom.id, record_date: dates })
+    scope = scope.where.not(id: except_id) if except_id.present?
+    scope.exists?
+  end
+
+  def self.content_knowledge_area_ids_recorded_on(classroom:, dates:)
+    return [] if classroom.blank? || dates.blank?
+
+    KnowledgeAreaContentRecord.joins(:content_record, :knowledge_areas)
+                              .where(content_records: { classroom_id: classroom.id, record_date: dates })
+                              .distinct
+                              .pluck('knowledge_areas.id')
+  end
+
   def self.makeup_dates_for_classroom(holiday, classroom, unity_id)
     course_ids = classroom_course_ids(classroom)
     dates = if course_ids.empty?
-              [holiday.make_up_date_for(unity_id)]
+              holiday.make_up_dates_for(unity_id)
             else
-              course_ids.map { |course_id| holiday.make_up_date_for(unity_id, course_id: course_id) }
+              course_ids.flat_map { |course_id| holiday.make_up_dates_for(unity_id, course_id: course_id) }
             end
 
     dates.compact.map(&:to_date).uniq

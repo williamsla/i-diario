@@ -45,16 +45,38 @@ module OptionalHolidaysHelper
 
   def optional_holiday_makeup_date_label(optional_holiday)
     unity_id = current_unity&.id
-    date = if unity_id && optional_holiday.makeup_scope_by_school?
-             optional_holiday.make_up_date_for(unity_id)
-           else
-             optional_holiday.make_up_date
-           end
+    dates = if unity_id && optional_holiday.makeup_scope_by_school?
+              optional_holiday.general_make_up_dates_for(unity_id)
+            else
+              optional_holiday.general_make_up_dates
+            end
     specifics = optional_holiday.course_specific_makeups_for(administrator? ? nil : unity_id)
     parts = []
-    parts << l(date) if date.present?
+    parts << optional_holiday_format_dates(dates) if dates.any?
     parts << t('views.optional_holidays.index.make_up_by_course') if specifics.any?
     parts.presence&.join(' · ') || '-'
+  end
+
+  def optional_holiday_general_date_values(optional_holiday)
+    return @general_make_up_date_values if @general_make_up_date_values
+
+    dates = if !administrator? && optional_holiday.makeup_scope_by_school? && current_unity
+              optional_holiday.general_make_up_dates_for(current_unity.id)
+            else
+              optional_holiday.general_make_up_dates
+            end
+    dates.map { |date| l(date) }.presence || ['']
+  end
+
+  def optional_holiday_format_dates(dates)
+    values = Array(dates).compact.map { |date| date.respond_to?(:strftime) ? l(date) : date.to_s }
+    values.presence&.join(', ')
+  end
+
+  def optional_holiday_course_date_lines(makeups)
+    makeups.group_by(&:course_id).map { |_, rows|
+      [rows.first.course&.description.to_s, rows.map(&:make_up_date).compact]
+    }.sort_by(&:first)
   end
 
   def optional_holiday_course_makeup_date_value(makeup)

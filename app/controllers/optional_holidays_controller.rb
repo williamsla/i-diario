@@ -98,6 +98,7 @@ class OptionalHolidaysController < ApplicationController
       :makeup_scope,
       :make_up_date,
       :periods,
+      make_up_dates: [],
       periods: [],
       optional_holiday_attachments_attributes: [
         :id,
@@ -105,18 +106,16 @@ class OptionalHolidaysController < ApplicationController
         :_destroy
       ]
     )
+    permitted.delete(:make_up_dates)
     permitted[:year] = current_school_year
     permitted[:periods] = Array(permitted[:periods]).join(',').split(',').map(&:strip).reject(&:blank?)
     permitted
   end
 
-  def unity_makeup_params
-    params.require(:optional_holiday).permit(:make_up_date)
-  end
-
   def set_optional_holiday
     @optional_holiday = OptionalHoliday.includes(
       :optional_holiday_attachments,
+      :optional_holiday_general_makeups,
       optional_holiday_course_makeups: :course,
       optional_holiday_unity_makeups: [:unity, :course]
     ).find(params[:id])
@@ -128,6 +127,7 @@ class OptionalHolidaysController < ApplicationController
         .includes(
           :optional_holiday_unity_makeups,
           :optional_holiday_course_makeups,
+          :optional_holiday_general_makeups,
           :optional_holiday_attachments
         )
         .by_year(current_school_year)
@@ -137,12 +137,11 @@ class OptionalHolidaysController < ApplicationController
 
   def load_unity_makeup
     return unless current_unity
-
-    @unity_makeup = @optional_holiday.unity_makeup_for(current_unity.id)
     return if administrator? || @optional_holiday.makeup_scope_municipal?
 
-    @optional_holiday.make_up_date = @unity_makeup.make_up_date
-    @optional_holiday.equivalent_weekday = @unity_makeup.equivalent_weekday
+    @updating_existing_makeup = @optional_holiday.optional_holiday_unity_makeups.any? { |makeup|
+      makeup.persisted? && makeup.unity_id == current_unity.id
+    }
   end
 
   def save_administrator_holiday
@@ -153,6 +152,7 @@ class OptionalHolidaysController < ApplicationController
     OptionalHoliday.transaction do
       updated = was_new ? @optional_holiday.save : @optional_holiday.update(resource_params)
       raise ActiveRecord::Rollback unless updated
+      raise ActiveRecord::Rollback unless persist_general_makeups!
       raise ActiveRecord::Rollback unless persist_prepared_course_makeups!
 
       saved = true
@@ -173,24 +173,14 @@ class OptionalHolidaysController < ApplicationController
       return false
     end
 
-    makeup = @optional_holiday.unity_makeup_for(current_unity.id)
-    @updating_existing_makeup = makeup.persisted?
-    makeup.user = current_user
-    makeup.make_up_date = unity_makeup_params[:make_up_date]
+    @updating_existing_makeup = @optional_holiday.optional_holiday_unity_makeups.any? { |makeup|
+      makeup.persisted? && makeup.unity_id == current_unity.id
+    }
     prepare_course_makeup_fields
 
     saved = false
     OptionalHoliday.transaction do
-      if makeup.make_up_date.blank?
-        add_makeup_error(makeup, :make_up_date, :blank)
-        raise ActiveRecord::Rollback
-      end
-
-      unless makeup.save
-        copy_makeup_errors(makeup)
-        raise ActiveRecord::Rollback
-      end
-
+      raise ActiveRecord::Rollback unless persist_school_general_makeups!
       raise ActiveRecord::Rollback unless persist_prepared_course_makeups!
 
       saved = true
@@ -209,6 +199,7 @@ class OptionalHolidaysController < ApplicationController
   def prepare_course_makeup_fields
     return if @course_makeup_fields
 
+    capture_submitted_general_dates
     unity_id = administrator? ? nil : current_unity&.id
     submitted = course_makeup_params
     courses = OptionalHoliday.courses_for_year(
@@ -217,27 +208,40 @@ class OptionalHolidaysController < ApplicationController
     )
 
     @course_makeup_fields = courses.map do |course|
-      makeup = find_or_build_course_makeup(unity_id, course)
-      raw_date = nil
-      if course_makeups_submitted?
-        attrs = submitted[course.id.to_s] || {}
-        raw_date = attrs[:make_up_date].to_s.strip
-        makeup.make_up_date = raw_date.presence
-      end
-      { course: course, makeup: makeup, raw_date: raw_date }
+      dates = if course_makeups_submitted?
+                date_strings_from(submitted[course.id.to_s] || {})
+              else
+                existing_course_dates(unity_id, course)
+              end
+      { course: course, dates: dates.presence || [''] }
     end
   end
 
-  def find_or_build_course_makeup(unity_id, course)
-    if unity_id
-      @optional_holiday.optional_holiday_unity_makeups.detect { |makeup|
-        makeup.unity_id == unity_id.to_i && makeup.course_id == course.id
-      } || @optional_holiday.optional_holiday_unity_makeups.build(unity_id: unity_id, course: course)
-    else
-      @optional_holiday.optional_holiday_course_makeups.detect { |makeup|
-        makeup.course_id == course.id
-      } || @optional_holiday.optional_holiday_course_makeups.build(course: course)
+  def existing_course_dates(unity_id, course)
+    records = if unity_id
+                @optional_holiday.optional_holiday_unity_makeups.select { |makeup|
+                  makeup.unity_id == unity_id.to_i && makeup.course_id == course.id && makeup.make_up_date.present?
+                }
+              else
+                @optional_holiday.optional_holiday_course_makeups.select { |makeup|
+                  makeup.course_id == course.id && makeup.make_up_date.present?
+                }
+              end
+    records.map { |makeup| l(makeup.make_up_date) }
+  end
+
+  def persist_general_makeups!
+    if @optional_holiday.makeup_scope_by_school?
+      @optional_holiday.optional_holiday_general_makeups.destroy_all
+      return true
     end
+    return true unless general_dates_submitted?
+
+    makeup_writer.replace_municipal_general!(submitted_general_dates)
+  end
+
+  def persist_school_general_makeups!
+    makeup_writer.replace_school_general!(current_unity, submitted_general_dates)
   end
 
   def persist_prepared_course_makeups!
@@ -248,27 +252,14 @@ class OptionalHolidaysController < ApplicationController
 
     return true unless course_makeups_submitted?
 
-    @course_makeup_fields.to_a.each do |field|
-      makeup = field[:makeup]
-      raw_date = field[:raw_date].to_s.strip
-      if raw_date.blank?
-        makeup.destroy if makeup.persisted?
-        next
-      end
-
-      makeup.user = current_user
-      makeup.optional_holiday = @optional_holiday
-      makeup.make_up_date = raw_date
-      next if makeup.save
-
-      @optional_holiday.errors.add(
-        :base,
-        "#{field[:course].description}: #{makeup.errors.full_messages.to_sentence}"
-      )
-      return false
+    unity = administrator? ? nil : current_unity
+    @course_makeup_fields.to_a.all? do |field|
+      makeup_writer.replace_course!(field[:course], field[:dates], unity: unity)
     end
+  end
 
-    true
+  def makeup_writer
+    @makeup_writer ||= OptionalHolidayMakeupWriter.new(@optional_holiday, user: current_user)
   end
 
   def course_makeups_submitted?
@@ -277,7 +268,7 @@ class OptionalHolidaysController < ApplicationController
 
   def course_makeup_params
     permitted = params.fetch(:optional_holiday, ActionController::Parameters.new)
-                      .permit(course_makeups: [:id, :course_id, :make_up_date])
+                      .permit(course_makeups: [:id, :course_id, :make_up_date, { make_up_dates: [] }])
     raw = permitted[:course_makeups]
     return {} if raw.blank?
 
@@ -286,15 +277,32 @@ class OptionalHolidaysController < ApplicationController
     end
   end
 
-  def add_makeup_error(makeup, attribute, error)
-    makeup.errors.add(attribute, error)
-    @optional_holiday.errors.add(attribute, makeup.errors[attribute].last)
+  def capture_submitted_general_dates
+    return unless general_dates_submitted?
+
+    values = submitted_general_dates.map { |value| value.to_s.strip }.reject(&:blank?)
+    @general_make_up_date_values = values.presence || ['']
   end
 
-  def copy_makeup_errors(makeup)
-    makeup.errors.each do |attribute, message|
-      @optional_holiday.errors.add(attribute, message)
-    end
+  def general_dates_submitted?
+    holiday_params = params[:optional_holiday]
+    holiday_params.present? && (holiday_params.key?(:make_up_date) || holiday_params.key?(:make_up_dates))
+  end
+
+  def submitted_general_dates
+    holiday_params = params[:optional_holiday] || {}
+    values = []
+    values.concat(Array(holiday_params[:make_up_dates])) if holiday_params.key?(:make_up_dates)
+    values << holiday_params[:make_up_date] if holiday_params[:make_up_date].present?
+    values
+  end
+
+  def date_strings_from(attrs)
+    attrs = attrs.to_h.symbolize_keys
+    values = []
+    values.concat(Array(attrs[:make_up_dates])) if attrs.key?(:make_up_dates)
+    values << attrs[:make_up_date] if attrs.key?(:make_up_date)
+    values.map { |value| value.to_s.strip }.reject(&:blank?).uniq
   end
 
   def update_notice

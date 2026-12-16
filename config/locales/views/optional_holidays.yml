@@ -1,6 +1,8 @@
 pt-BR:
   optional_holidays:
     makeup_label: "reposição"
+    regular_class_label: "aula normal"
+    makeup_group_label: "reposição de %{date}"
   views:
     optional_holidays:
       index:
@@ -18,11 +20,11 @@ pt-BR:
         school_makeup_title: "Informar data de reposição da escola"
         school_makeup_action: "Informar data de reposição da escola"
         school_makeup_submit: "Informar data de reposição da escola"
-        school_makeup_hint: "A SEMED cadastrou este ponto facultativo. A escola não altera o cadastro: apenas informa a data de reposição da própria unidade."
+        school_makeup_hint: "A SEMED cadastrou este ponto facultativo. A escola não altera o cadastro: apenas informa as datas de reposição da própria unidade."
         school_makeup_update_title: "Atualizar data de reposição"
         school_makeup_update_action: "Atualizar data de reposição"
         school_makeup_update_submit: "Atualizar data de reposição"
-        school_makeup_update_hint: "A SEMED cadastrou este ponto facultativo. A escola deve apenas informar a data de reposição da própria unidade."
+        school_makeup_update_hint: "A SEMED cadastrou este ponto facultativo. A escola deve apenas informar as datas de reposição da própria unidade."
       show:
         title: "Ponto facultativo"
         school_make_up_date: "Data de reposição desta escola"
@@ -30,10 +32,12 @@ pt-BR:
         unity_makeups: "Reposições informadas pelas escolas"
         no_unity_makeups: "Nenhuma escola informou a data de reposição."
       form:
-        municipal_makeup_hint: "A data vale para todas as escolas da rede. Um curso pode ter outra data."
-        by_school_makeup_hint: "Cada escola informa a própria data de reposição após o cadastro. Na escola, cada curso pode ter outra data."
+        municipal_makeup_hint: "As datas valem para todas as escolas da rede. Um curso pode ter outras datas."
+        by_school_makeup_hint: "Cada escola informa as próprias datas de reposição após o cadastro. Na escola, cada curso pode ter outras datas."
         course: "Curso"
         course_makeups_legend: "Reposição por curso"
-        course_makeups_hint: "Opcional. Informe a data só do curso que repõe em outro dia. Em branco, vale a data geral."
+        course_makeups_hint: "Opcional. Informe as datas só do curso que repõe em outros dias. Em branco, valem as datas gerais."
+        add_make_up_date: "Adicionar data"
+        remove_make_up_date: "Remover"
         course_makeups_empty: "Não há cursos com turma neste ano letivo."
       destroy_confirm: "Tem certeza que deseja excluir este ponto facultativo? Os eventos correspondentes no calendário letivo também serão removidos."

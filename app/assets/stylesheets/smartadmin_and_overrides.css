@@ -174,16 +174,19 @@ nav ul li b.collapse-sign em:before {
 }
 
 .optional-holiday-course-makeups__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 42px;
+  display: block;
   margin-bottom: 8px;
-  padding: 0 12px;
+  padding: 8px 12px;
   border: 1px solid #e6e6e6;
   border-radius: 3px;
   background: #fff;
+}
+
+.optional-holiday-makeup-dates__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
 }
 
 .optional-holiday-course-makeups__item label {

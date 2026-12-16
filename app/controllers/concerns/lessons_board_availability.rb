@@ -166,7 +166,7 @@ module LessonsBoardAvailability
     )
   end
 
-  def disciplines_for_make_up_date(disciplines, classroom, date)
+  def disciplines_for_make_up_date(disciplines, classroom, date, recorded: nil)
     absences = teacher_make_up_absences_on_date(classroom: classroom, date: date).to_a
     if absences.present?
       specific_discipline_ids = absences.map(&:discipline_id).compact.uniq
@@ -177,7 +177,7 @@ module LessonsBoardAvailability
       return disciplines
     end
 
-    return optional_holiday_disciplines_for_make_up_date(disciplines, classroom, date)
+    optional_holiday_disciplines_for_make_up_date(disciplines, classroom, date, recorded: recorded)
   end
 
   def knowledge_areas_for_make_up_date(knowledge_areas, classroom, date)
@@ -212,11 +212,98 @@ module LessonsBoardAvailability
     end.uniq
   end
 
-  def optional_holiday_disciplines_for_make_up_date(disciplines, classroom, date)
+  def optional_holiday_disciplines_for_make_up_date(disciplines, classroom, date, recorded: nil)
     holiday_discipline_ids = optional_holiday_discipline_ids_for_make_up_date(classroom, date)
     return [] if holiday_discipline_ids.blank?
 
+    if recorded.present?
+      holiday_discipline_ids -= recorded_makeup_discipline_ids(classroom, date, recorded)
+    end
+    return [] if holiday_discipline_ids.blank?
+
     disciplines.select { |discipline| holiday_discipline_ids.include?(discipline.id) }
+  end
+
+  def recorded_makeup_discipline_ids(classroom, date, recorded)
+    siblings = OptionalHoliday.sibling_make_up_dates(classroom: classroom, date: date)
+    return [] if siblings.blank?
+
+    case recorded
+    when :frequency
+      DailyFrequency.by_classroom_id(classroom.id)
+                    .where(frequency_date: siblings)
+                    .where.not(discipline_id: nil)
+                    .distinct
+                    .pluck(:discipline_id)
+    when :content
+      OptionalHoliday.content_discipline_ids_recorded_on(classroom: classroom, dates: siblings)
+    else
+      []
+    end
+  end
+
+  def optional_holiday_general_makeup_open?(classroom, date)
+    return false unless optional_holiday_make_up_on_date?(classroom: classroom, date: date)
+
+    siblings = OptionalHoliday.sibling_make_up_dates(classroom: classroom, date: date)
+    return true if siblings.blank?
+
+    !OptionalHoliday.frequency_recorded_on?(classroom: classroom, dates: siblings)
+  end
+
+  def optional_holiday_frequency_already_recorded?(daily_frequency)
+    classroom = daily_frequency.classroom
+    date = daily_frequency.frequency_date
+    return false if classroom.blank? || date.blank?
+    return false unless optional_holiday_make_up_on_date?(classroom: classroom, date: date)
+
+    siblings = OptionalHoliday.sibling_make_up_dates(classroom: classroom, date: date)
+    return false if siblings.blank?
+
+    if daily_frequency.discipline_id.present?
+      discipline_id = daily_frequency.discipline_id.to_i
+      return false unless optional_holiday_discipline_ids_for_make_up_date(classroom, date).include?(discipline_id)
+
+      schedule_ids = schedule_discipline_ids_for_classroom_weekday(classroom_id: classroom.id, date: date)
+      return false if schedule_ids.include?(discipline_id)
+
+      OptionalHoliday.frequency_recorded_on?(
+        classroom: classroom,
+        dates: siblings,
+        discipline_id: discipline_id
+      )
+    else
+      schedule_ids = schedule_discipline_ids_for_classroom_weekday(classroom_id: classroom.id, date: date)
+      return false if (schedule_ids & teacher_discipline_ids_for_classroom(classroom)).present?
+
+      OptionalHoliday.frequency_recorded_on?(classroom: classroom, dates: siblings)
+    end
+  end
+
+  def optional_holiday_content_already_recorded?(discipline_content_record)
+    return false if discipline_content_record.blank?
+
+    content_record = discipline_content_record.content_record
+    return false if content_record.blank?
+
+    classroom = content_record.classroom
+    date = content_record.record_date
+    discipline_id = discipline_content_record.discipline_id
+    return false if classroom.blank? || date.blank? || discipline_id.blank?
+
+    siblings = OptionalHoliday.sibling_make_up_dates(classroom: classroom, date: date)
+    return false if siblings.blank?
+    return false unless optional_holiday_discipline_ids_for_make_up_date(classroom, date).include?(discipline_id.to_i)
+
+    schedule_ids = schedule_discipline_ids_for_classroom_weekday(classroom_id: classroom.id, date: date)
+    return false if schedule_ids.include?(discipline_id.to_i)
+
+    OptionalHoliday.content_discipline_recorded_on?(
+      classroom: classroom,
+      dates: siblings,
+      discipline_id: discipline_id,
+      except_id: discipline_content_record.id
+    )
   end
 
   # A data da reposição pode cair num dia que já tem aula de outra disciplina.
@@ -229,7 +316,13 @@ module LessonsBoardAvailability
     holiday_discipline_ids = optional_holiday_discipline_ids_for_make_up_date(classroom, date)
     return [] if holiday_discipline_ids.blank?
 
+    done_ids = OptionalHoliday.content_knowledge_area_ids_recorded_on(
+      classroom: classroom,
+      dates: OptionalHoliday.sibling_make_up_dates(classroom: classroom, date: date)
+    )
     knowledge_areas.select do |knowledge_area|
+      next false if done_ids.include?(knowledge_area.id)
+
       knowledge_area.disciplines.any? { |discipline| holiday_discipline_ids.include?(discipline.id) }
     end
   end
@@ -279,7 +372,7 @@ module LessonsBoardAvailability
                 else
                   []
                 end
-    make_up_disciplines = disciplines_for_make_up_date(all_disciplines, classroom, record_date)
+    make_up_disciplines = disciplines_for_make_up_date(all_disciplines, classroom, record_date, recorded: :content)
     available_disciplines = merge_scheduled_with_make_up(scheduled, make_up_disciplines)
     return { disciplines: available_disciplines, message: nil } if available_disciplines.present?
 

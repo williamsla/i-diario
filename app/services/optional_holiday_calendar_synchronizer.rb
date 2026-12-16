@@ -2,7 +2,6 @@
 
 class OptionalHolidayCalendarSynchronizer
   HOLIDAY_EVENT_TYPE = EventTypes::NO_SCHOOL
-  MAKEUP_EVENT_TYPE = EventTypes::EXTRA_SCHOOL
 
   def initialize(optional_holiday)
     @optional_holiday = optional_holiday
@@ -24,8 +23,7 @@ class OptionalHolidayCalendarSynchronizer
       )
     end
 
-    sync_makeup_events(calendars)
-    destroy_stale_events(calendars)
+    destroy_stale_holiday_events(calendars)
 
     created_holiday_events = holiday_events.compact
     if created_holiday_events.any?
@@ -61,113 +59,15 @@ class OptionalHolidayCalendarSynchronizer
 
   private
 
-  def sync_makeup_events(calendars)
-    calendars.each do |school_calendar|
-      makeup_slots_for(school_calendar).each do |slot|
-        upsert_event(
-          school_calendar: school_calendar,
-          event_type: MAKEUP_EVENT_TYPE,
-          date: slot[:date],
-          description: makeup_description,
-          legend: nil,
-          equivalent_weekday: slot[:equivalent_weekday],
-          show_in_frequency_record: true,
-          course_id: slot[:course_id],
-          coverage: slot[:coverage]
-        )
-      end
-    end
-  end
+  def destroy_stale_holiday_events(calendars)
+    expected_ids = calendars.map { |calendar| [calendar.id, @optional_holiday.holiday_date.to_date] }
 
-  def destroy_stale_events(calendars)
-    expected_ids = expected_event_keys(calendars)
-    @optional_holiday.school_calendar_events.find_each do |event|
-      key = [event.school_calendar_id, event.event_type, event.course_id]
-      next if expected_ids.include?(key)
+    @optional_holiday.school_calendar_events.where(event_type: HOLIDAY_EVENT_TYPE).find_each do |event|
+      next if expected_ids.include?([event.school_calendar_id, event.start_date.to_date])
 
       event.keep_teacher_records = true
       event.destroy
     end
-  end
-
-  def expected_event_keys(calendars)
-    keys = calendars.map { |calendar| [calendar.id, HOLIDAY_EVENT_TYPE, nil] }
-
-    calendars.each do |calendar|
-      makeup_slots_for(calendar).each do |slot|
-        keys << [calendar.id, MAKEUP_EVENT_TYPE, slot[:course_id]]
-      end
-    end
-
-    keys
-  end
-
-  def makeup_slots_for(school_calendar)
-    if @optional_holiday.makeup_scope_municipal?
-      slots_from(
-        general_date: @optional_holiday.make_up_date,
-        general_weekday: @optional_holiday.equivalent_weekday,
-        specifics: @optional_holiday.optional_holiday_course_makeups,
-        unity_id: nil
-      )
-    else
-      makeups = @optional_holiday.optional_holiday_unity_makeups.select do |makeup|
-        makeup.unity_id == school_calendar.unity_id
-      end
-      general = makeups.detect { |makeup| makeup.course_id.nil? }
-      slots_from(
-        general_date: general&.make_up_date,
-        general_weekday: general&.equivalent_weekday,
-        specifics: makeups.select { |makeup| makeup.course_id.present? },
-        unity_id: school_calendar.unity_id
-      )
-    end
-  end
-
-  def slots_from(general_date:, general_weekday:, specifics:, unity_id:)
-    specifics = specifics.to_a.select { |makeup| makeup.make_up_date.present? && makeup.course_id.present? }
-    if specifics.empty?
-      return [] if general_date.blank?
-
-      return [{
-        date: general_date,
-        course_id: nil,
-        equivalent_weekday: general_weekday,
-        coverage: EventCoverageType::BY_UNITY
-      }]
-    end
-
-    slots = specifics.map do |makeup|
-      {
-        date: makeup.make_up_date,
-        course_id: makeup.course_id,
-        equivalent_weekday: makeup.equivalent_weekday,
-        coverage: EventCoverageType::BY_COURSE
-      }
-    end
-
-    covered_course_ids = specifics.map(&:course_id)
-    if general_date.present?
-      course_ids_for(unity_id).each do |course_id|
-        next if covered_course_ids.include?(course_id)
-
-        slots << {
-          date: general_date,
-          course_id: course_id,
-          equivalent_weekday: general_weekday,
-          coverage: EventCoverageType::BY_COURSE
-        }
-      end
-    end
-
-    slots
-  end
-
-  def course_ids_for(unity_id)
-    @course_ids_for ||= {}
-    @course_ids_for[unity_id] ||= OptionalHoliday.courses_for_year(@optional_holiday.year, unity_id: unity_id)
-                                                 .unscope(:order)
-                                                 .pluck(:id)
   end
 
   def upsert_event(school_calendar:, event_type:, date:, description:, legend:, equivalent_weekday:, show_in_frequency_record:, course_id: nil, coverage: EventCoverageType::BY_UNITY)
@@ -175,7 +75,8 @@ class OptionalHolidayCalendarSynchronizer
       school_calendar_id: school_calendar.id,
       optional_holiday_id: @optional_holiday.id,
       event_type: event_type,
-      course_id: course_id
+      course_id: course_id,
+      start_date: date
     )
 
     event.assign_attributes(
@@ -199,9 +100,5 @@ class OptionalHolidayCalendarSynchronizer
       )
       nil
     end
-  end
-
-  def makeup_description
-    "#{@optional_holiday.description} (reposição)"
   end
 end

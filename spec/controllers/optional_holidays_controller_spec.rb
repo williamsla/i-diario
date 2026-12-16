@@ -217,6 +217,23 @@ RSpec.describe OptionalHolidaysController, type: :controller do
         allow(controller).to receive(:current_user).and_return(employee)
       end
 
+      it 'saves more than one school makeup date' do
+        allow_any_instance_of(OptionalHolidayCalendarSynchronizer).to receive(:sync)
+        first_date = holiday.holiday_date + 3.days
+        second_date = holiday.holiday_date + 10.days
+
+        patch :update, params: {
+          locale: 'pt-BR',
+          id: holiday.id,
+          optional_holiday: {
+            make_up_dates: [I18n.l(first_date), I18n.l(second_date)]
+          }
+        }
+
+        expect(response).to redirect_to(optional_holidays_path)
+        expect(holiday.reload.make_up_dates_for(unity.id)).to eq([first_date, second_date])
+      end
+
       it 'saves only the school makeup date' do
         allow_any_instance_of(OptionalHolidayCalendarSynchronizer).to receive(:sync)
         original_description = holiday.description

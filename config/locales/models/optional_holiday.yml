@@ -13,7 +13,7 @@ pt-BR:
         periods: "Turnos"
         makeup_scope: "Quem informa a reposição"
         make_up_date: "Data da reposição"
-        make_up_date_hint: "Opcional. Deixe em branco se a data ainda não estiver definida. Se a reposição for em sábado, o quadro usado será o do dia da semana do ponto facultativo."
+        make_up_date_hint: "Opcional. Informe uma ou mais datas. Deixe em branco se a data ainda não estiver definida. Se a reposição for em sábado, o quadro usado será o do dia da semana do ponto facultativo."
         equivalent_weekday: "Dia da semana de referência"
         attachments_legend: "Anexar decreto (PDF)"
         attachments_hint: "Anexe o PDF do decreto municipal. Somente arquivos nos formatos jpeg, jpg, png, gif, pdf, odt, doc, docx, ods, xls, xlsx, odp, ppt, pptx, odg, xml, csv. Tamanho máximo por arquivo: 3MB"
@@ -36,6 +36,8 @@ pt-BR:
             make_up_date:
               already_informed: "já foi informada para esta escola e não pode ser alterada"
               must_be_after_holiday_date: "deve ser posterior à data do ponto facultativo"
+              blank: "não pode ficar em branco"
+              invalid: "não é uma data válida"
             periods:
               blank: "selecione ao menos um turno"
             holiday_date:

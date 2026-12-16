@@ -149,6 +149,7 @@ pt-BR:
         alert: 'Não é possível apagar registros fora das datas de lançamento da etapa'
 
     optional_holidays:
+      <<: *male
       create:
         notice: 'Ponto facultativo cadastrado com sucesso. A data será considerada não letiva nos turnos informados e a reposição aparecerá como pendência quando definida.'
       update:
@@ -157,7 +158,6 @@ pt-BR:
         school_makeup_update_notice: 'Data de reposição atualizada com sucesso.'
       destroy:
         notice: 'Ponto facultativo excluído com sucesso.'
-      <<: *male
 
     teacher_absences:
       create:

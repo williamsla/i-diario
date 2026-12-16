@@ -356,11 +356,20 @@ class PendingRecordsCalculator
         .where(content_records: { classroom_id: classroom.id })
         .where(discipline_id: discipline_ids)
         .where('content_records.record_date >= ? AND content_records.record_date <= ? AND content_records.record_date <= ?', start_date, end_date, today)
-        .pluck(:discipline_id, 'content_records.teacher_id', 'content_records.record_date')
+        .pluck(:discipline_id, 'content_records.teacher_id', 'content_records.record_date', 'content_records.entry_type', :class_number)
 
       all_contents_by_discipline_teacher = Hash.new { |hash, key| hash[key] = Hash.new { |dates, teacher_key| dates[teacher_key] = Set.new } }
-      content_data.each do |discipline_id, content_teacher_id, record_date|
-        all_contents_by_discipline_teacher[discipline_id][content_teacher_id] << record_date.to_date
+      all_makeup_contents_by_discipline_teacher = Hash.new { |hash, key| hash[key] = Hash.new { |dates, teacher_key| dates[teacher_key] = Set.new } }
+      all_max_class_numbers_by_discipline = Hash.new { |hash, key| hash[key] = {} }
+      content_data.each do |discipline_id, content_teacher_id, record_date, entry_type, class_number|
+        date = record_date.to_date
+        all_contents_by_discipline_teacher[discipline_id][content_teacher_id] << date
+        if entry_type.to_s == ContentRecordEntryTypes::MAKEUP
+          all_makeup_contents_by_discipline_teacher[discipline_id][content_teacher_id] << date
+        end
+        quantity = class_number.to_i
+        current = all_max_class_numbers_by_discipline[discipline_id][date].to_i
+        all_max_class_numbers_by_discipline[discipline_id][date] = quantity if quantity > current
       end
 
       # Agrupar por disciplina para evitar duplicatas em turmas multisseriadas
@@ -382,6 +391,9 @@ class PendingRecordsCalculator
         is_general_frequency = general_frequency_by_discipline[discipline.id] == true
         recorded_content = all_contents_by_discipline_teacher[discipline.id]
         content_dates_for_slot = discipline_content_dates(recorded_content)
+        makeup_content_dates = discipline_content_dates(all_makeup_contents_by_discipline_teacher[discipline.id])
+        regular_content_dates = content_dates_for_slot - makeup_content_dates
+        content_class_numbers = all_max_class_numbers_by_discipline[discipline.id]
 
         # Para frequências gerais, os dias são os do professor na turma.
         # Para frequência por dia, filtrar pelos weekdays da disciplina.
@@ -521,7 +533,7 @@ class PendingRecordsCalculator
           # Calcular pendências baseado apenas no quadro ativo.
           # Frequência por disciplina já considera o lançamento da própria disciplina.
           pending_frequency_dates = school_days_for_frequency.select { |date| date <= today && !frequency_dates_set.include?(date) }.to_a
-          pending_content_dates = school_days_for_content.select { |date| date <= today && !content_dates_set.include?(date) }.to_a
+          pending_content_dates = school_days_for_content.select { |date| date <= today && !regular_content_dates.include?(date) }.to_a
           
           # Incluir registros que estão em dias de quadro excluído, mesmo que também estejam no quadro ativo
           # Isso permite compensar pendências quando há registro em um dia que está em ambos os quadros
@@ -589,18 +601,20 @@ class PendingRecordsCalculator
             frequency_dates_set: frequency_dates_set,
             content_dates_set: content_dates_set
           )
-          optional_holiday_makeup_dates = apply_optional_holidays!(
+          holiday_pending = apply_optional_holiday_pending!(
             pending_frequency_dates, pending_content_dates,
             classroom, discipline_tdcs.first.period, start_date, end_date, today,
+            school_days_for_frequency: school_days_for_frequency,
+            school_days_for_content: school_days_for_content,
+            makeup_content_dates: makeup_content_dates,
+            content_class_numbers: content_class_numbers,
+            discipline_id: discipline.id,
             frequency_dates_set: frequency_dates_set,
             content_dates_set: content_dates_set,
             frequency_weekday_numbers: teacher_frequency_weekday_numbers,
             content_weekday_numbers: weekday_numbers,
             discarded_weekday_numbers: discarded_weekday_numbers
           )
-
-          pending_frequency_count = pending_frequency_dates.count
-          pending_content_count = pending_content_dates.count
         else
           # Modo completo: buscar todas as datas (sem filtrar por professor)
           if is_general_frequency
@@ -623,7 +637,7 @@ class PendingRecordsCalculator
 
           # Calcular dias pendentes baseado apenas no quadro ativo
           pending_frequency_dates = (school_days_for_frequency - frequencies).select { |date| date <= today }
-          pending_content_dates = (school_days_for_content - content_records).select { |date| date <= today }
+          pending_content_dates = school_days_for_content.select { |date| date <= today && !regular_content_dates.include?(date) }
           
           # Identificar registros em datas de quadro excluído
           # Identificar registros em datas de quadro excluído
@@ -684,19 +698,27 @@ class PendingRecordsCalculator
             frequency_dates_set: frequencies,
             content_dates_set: content_records
           )
-          optional_holiday_makeup_dates = apply_optional_holidays!(
+          holiday_pending = apply_optional_holiday_pending!(
             pending_frequency_dates, pending_content_dates,
             classroom, discipline_tdcs.first.period, start_date, end_date, today,
+            school_days_for_frequency: school_days_for_frequency,
+            school_days_for_content: school_days_for_content,
+            makeup_content_dates: makeup_content_dates,
+            content_class_numbers: content_class_numbers,
+            discipline_id: discipline.id,
             frequency_dates_set: frequencies,
             content_dates_set: content_records,
             frequency_weekday_numbers: teacher_frequency_weekday_numbers,
             content_weekday_numbers: weekday_numbers,
             discarded_weekday_numbers: discarded_weekday_numbers
           )
-
-          pending_frequency_count = pending_frequency_dates.count
-          pending_content_count = pending_content_dates.count
         end
+
+        optional_holiday_makeup_dates = holiday_pending[:makeups]
+        frequency_groups = holiday_pending[:groups][:frequency]
+        content_groups = holiday_pending[:groups][:content]
+        regular_pending_frequency_dates = holiday_pending[:regular_frequency]
+        regular_pending_content_dates = holiday_pending[:regular_content]
 
         if is_general_frequency
           shared_general_frequency = shared_general_frequency_by_teacher[teacher.id] ||= build_shared_general_pending_frequency(
@@ -716,8 +738,24 @@ class PendingRecordsCalculator
           )
           pending_frequency_dates = shared_general_frequency[:dates].dup
           optional_holiday_makeup_dates.merge(shared_general_frequency[:makeups])
-          pending_frequency_count = pending_frequency_dates.count
+          frequency_groups = shared_general_frequency[:groups]
+          regular_pending_frequency_dates = shared_general_frequency[:regular_dates]
         end
+
+        frequency_labels = OptionalHoliday.format_pending_dates(
+          pending_frequency_dates,
+          groups: frequency_groups,
+          regular_dates: regular_pending_frequency_dates,
+          makeup_dates: optional_holiday_makeup_dates
+        )
+        content_labels = OptionalHoliday.format_pending_dates(
+          pending_content_dates,
+          groups: content_groups,
+          regular_dates: regular_pending_content_dates,
+          makeup_dates: optional_holiday_makeup_dates
+        )
+        pending_frequency_count = frequency_labels.size
+        pending_content_count = content_labels.size
 
         # Calcular carga horária total (usar school_days_for_content para cálculo)
         # Para turmas multisseriadas, usar o período do primeiro tdc (ou calcular a média se necessário)
@@ -748,7 +786,13 @@ class PendingRecordsCalculator
         if !@count_only || @include_dates
           result[:pending_frequency_dates] = pending_frequency_dates.sort
           result[:pending_content_dates] = pending_content_dates.sort
+          result[:pending_frequency_labels] = frequency_labels
+          result[:pending_content_labels] = content_labels
           result[:optional_holiday_makeup_dates] = optional_holiday_makeup_dates.to_a
+          result[:optional_holiday_frequency_groups] = frequency_groups
+          result[:optional_holiday_content_groups] = content_groups
+          result[:regular_pending_frequency_dates] = regular_pending_frequency_dates
+          result[:regular_pending_content_dates] = regular_pending_content_dates
         end
         
         results << result
@@ -800,13 +844,50 @@ class PendingRecordsCalculator
     pending_content_dates.sort!
   end
 
+  def apply_optional_holiday_pending!(pending_frequency_dates, pending_content_dates,
+                                      classroom, period, start_date, end_date, today,
+                                      school_days_for_frequency:, school_days_for_content:,
+                                      makeup_content_dates:, **options)
+    regular_frequency = pending_dates_on_school_days(pending_frequency_dates, school_days_for_frequency)
+    regular_content = pending_dates_on_school_days(pending_content_dates, school_days_for_content)
+    groups = { frequency: [], content: [] }
+    makeups = apply_optional_holidays!(
+      pending_frequency_dates,
+      pending_content_dates,
+      classroom,
+      period,
+      start_date,
+      end_date,
+      today,
+      makeup_groups: groups,
+      content_school_days: school_days_for_content,
+      makeup_content_dates: makeup_content_dates,
+      **options
+    )
+    {
+      makeups: makeups,
+      groups: groups,
+      regular_frequency: regular_frequency,
+      regular_content: regular_content
+    }
+  end
+
+  # A foto da aula normal é tirada antes da reposição entrar na lista.
+  # apply_optional_holidays! acrescenta as datas de reposição nas próprias listas.
+  def pending_dates_on_school_days(pending_dates, school_days)
+    school_day_set = Array(school_days).map(&:to_date).to_set
+    pending_dates.select { |date| school_day_set.include?(date.to_date) }
+  end
+
   # Remove o ponto facultativo das pendências e inclui a reposição apenas para
   # disciplinas/áreas que tinham aula no dia da semana do ponto facultativo.
   def apply_optional_holidays!(pending_frequency_dates, pending_content_dates,
                                classroom, period, start_date, end_date, today,
                                frequency_dates_set: nil, content_dates_set: nil,
                                frequency_weekday_numbers: nil, content_weekday_numbers: nil,
-                               discarded_weekday_numbers: [])
+                               discarded_weekday_numbers: [],
+                               makeup_groups: nil, content_school_days: nil, makeup_content_dates: nil,
+                               content_class_numbers: nil, discipline_id: nil)
     holiday_dates = OptionalHoliday.holiday_dates_for(
       classroom: classroom,
       start_date: start_date,
@@ -832,12 +913,14 @@ class PendingRecordsCalculator
     discarded_weekdays = Array(discarded_weekday_numbers)
     archive_date = lessons_board_archive_date(classroom.id)
     applicable_makeups = Set.new
+    makeup_groups ||= {}
+    makeup_groups[:frequency] ||= []
+    makeup_groups[:content] ||= []
+    school_days = Array(content_school_days).map(&:to_date).to_set
+    makeup_recorded = Array(makeup_content_dates).map(&:to_date).to_set
+    class_numbers = content_class_numbers || {}
 
-    makeup_entries.each do |entry|
-      makeup_date = entry[:make_up_date]
-      next if makeup_date > today
-
-      holiday_date = entry[:holiday_date]
+    makeup_entries.group_by { |entry| entry[:holiday_date] }.each do |holiday_date, entries|
       add_to_frequency = optional_holiday_applies_to_weekdays?(
         holiday_date, frequency_weekdays, discarded_weekdays, archive_date
       )
@@ -846,18 +929,79 @@ class PendingRecordsCalculator
       )
       next unless add_to_frequency || add_to_content
 
-      applicable_makeups << makeup_date
-      if add_to_frequency
-        pending_frequency_dates << makeup_date unless pending_frequency_dates.include?(makeup_date) || freq_set.include?(makeup_date)
+      dates = entries.map { |entry| entry[:make_up_date] }.uniq
+      frequency_done = dates.any? { |makeup_date| freq_set.include?(makeup_date) }
+      content_done = dates.any? do |makeup_date|
+        optional_holiday_makeup_content_recorded?(makeup_date, content_set, makeup_recorded, school_days) ||
+          makeup_covered_by_doubled_classes?(makeup_date, school_days, class_numbers, classroom, discipline_id)
       end
-      if add_to_content
-        pending_content_dates << makeup_date unless pending_content_dates.include?(makeup_date) || content_set.include?(makeup_date)
+      frequency_shown = []
+      content_shown = []
+
+      dates.each do |makeup_date|
+        next if makeup_date > today
+
+        applicable_makeups << makeup_date
+        if add_to_frequency && !frequency_done
+          unless pending_frequency_dates.include?(makeup_date) || freq_set.include?(makeup_date)
+            pending_frequency_dates << makeup_date
+          end
+          frequency_shown << makeup_date if pending_frequency_dates.include?(makeup_date)
+        end
+        if add_to_content && !content_done
+          school_day = school_days.include?(makeup_date)
+          already_closed = !school_day && content_set.include?(makeup_date)
+          unless already_closed
+            pending_content_dates << makeup_date unless pending_content_dates.include?(makeup_date)
+            content_shown << makeup_date
+          end
+        end
+      end
+
+      if frequency_shown.any?
+        makeup_groups[:frequency] << { holiday_date: holiday_date.to_date, dates: frequency_shown.uniq.sort }
+      end
+      if content_shown.any?
+        makeup_groups[:content] << { holiday_date: holiday_date.to_date, dates: content_shown.uniq.sort }
       end
     end
 
     pending_frequency_dates.sort!
     pending_content_dates.sort!
     applicable_makeups
+  end
+
+  def optional_holiday_makeup_content_recorded?(date, content_set, makeup_recorded, school_days)
+    return false unless content_set.include?(date)
+    return makeup_recorded.include?(date) if school_days.include?(date)
+
+    true
+  end
+
+  # No dia que já tem aula, um conteúdo com o dobro das aulas do quadro cobre a reposição.
+  def makeup_covered_by_doubled_classes?(date, school_days, class_numbers, classroom, discipline_id)
+    return false if discipline_id.blank? || classroom.blank?
+    return false unless school_days.include?(date.to_date)
+
+    recorded = class_numbers[date.to_date].to_i
+    return false unless recorded.positive?
+
+    board = lessons_board_count_for(classroom.id, discipline_id, date)
+    return false unless board.positive?
+
+    recorded >= board * 2
+  end
+
+  def lessons_board_count_for(classroom_id, discipline_id, date)
+    @lessons_board_counts ||= {}
+    key = [classroom_id, discipline_id, date.to_date]
+    return @lessons_board_counts[key] if @lessons_board_counts.key?(key)
+
+    @lessons_board_counts[key] = LessonBoardsFetcher.new(nil).count_lessons(
+      classroom_id,
+      discipline_id,
+      date.to_date
+    ).to_i
   end
 
   def optional_holiday_applies_to_weekdays?(date, active_weekdays, archived_weekdays, archive_date)
@@ -976,6 +1120,8 @@ class PendingRecordsCalculator
     end
     pending_frequency_dates.sort!
 
+    regular_dates = pending_frequency_dates.select { |date| school_days_for_frequency.include?(date) }
+    groups = { frequency: [], content: [] }
     makeup_dates = apply_optional_holidays!(
       pending_frequency_dates,
       [],
@@ -988,10 +1134,12 @@ class PendingRecordsCalculator
       content_dates_set: [],
       frequency_weekday_numbers: teacher_weekday_numbers,
       content_weekday_numbers: [],
-      discarded_weekday_numbers: discarded_weekday_numbers
+      discarded_weekday_numbers: discarded_weekday_numbers,
+      makeup_groups: groups,
+      content_school_days: school_days_for_frequency
     )
 
-    { dates: pending_frequency_dates, makeups: makeup_dates }
+    { dates: pending_frequency_dates, makeups: makeup_dates, groups: groups[:frequency], regular_dates: regular_dates }
   end
 
   def periods_by_date(rows)
@@ -1689,6 +1837,31 @@ class PendingRecordsCalculator
     has_discarded_in_same_week
   end
 
+  def content_dates_and_makeups(rows)
+    dates = []
+    makeups = Set.new
+    Array(rows).each do |record_date, entry_type|
+      date = record_date.to_date
+      dates << date
+      makeups << date if entry_type.to_s == ContentRecordEntryTypes::MAKEUP
+    end
+    [dates, makeups]
+  end
+
+  def reject_regular_content_already_recorded(pending_content_dates, content_groups, started_as_discipline,
+                                              classroom, discipline_ids, today, teacher_ids)
+    return pending_content_dates unless started_as_discipline
+
+    group_dates = Array(content_groups).flat_map { |group| Array(group[:dates]) }.map(&:to_date).to_set
+    pending_content_dates.reject do |date|
+      next false if group_dates.include?(date.to_date)
+
+      has_discipline_content_record_on_date?(
+        classroom, discipline_ids, date, today, teacher_ids: teacher_ids
+      )
+    end
+  end
+
   def has_discipline_content_record_on_date?(classroom, discipline_ids, date, today, teacher_ids: nil)
     # Verifica se há registro de conteúdo por disciplina na data especificada
     # Para turmas infantis onde o professor iniciou preenchimento por disciplina
@@ -1701,7 +1874,10 @@ class PendingRecordsCalculator
       .where(discipline_id: discipline_ids)
       .where('content_records.record_date = ?', date)
     relation = relation.where(content_records: { teacher_id: teacher_ids }) if teacher_ids.present?
-    relation.exists?
+    relation.where(
+      'content_records.entry_type IS NULL OR content_records.entry_type <> ?',
+      ContentRecordEntryTypes::MAKEUP
+    ).exists?
   end
 
   INFANTIL_GRADE_PATTERN = /creche|pre|pre i|pre ii|pre[- ]escola(r)?|maternal|bercario|jardim|infantil|aee/
@@ -2177,16 +2353,23 @@ class PendingRecordsCalculator
       .where(content_records: { classroom_id: classroom.id, teacher_id: record_teacher_ids })
       .where(knowledge_areas: { id: knowledge_area_ids })
       .where('content_records.record_date >= ? AND content_records.record_date <= ? AND content_records.record_date <= ?', start_date, end_date, today)
-      .pluck('knowledge_areas.id', 'content_records.record_date')
-    
-    all_contents_by_knowledge_area = content_data
-      .group_by { |d| d[0] }
-      .transform_values { |dates| dates.map { |d| d[1].to_date }.to_set }
+      .pluck('knowledge_areas.id', 'content_records.record_date', 'content_records.entry_type')
+
+    all_contents_by_knowledge_area = Hash.new { |hash, key| hash[key] = Set.new }
+    all_makeup_contents_by_knowledge_area = Hash.new { |hash, key| hash[key] = Set.new }
+    content_data.each do |knowledge_area_id, record_date, entry_type|
+      date = record_date.to_date
+      all_contents_by_knowledge_area[knowledge_area_id] << date
+      if entry_type.to_s == ContentRecordEntryTypes::MAKEUP
+        all_makeup_contents_by_knowledge_area[knowledge_area_id] << date
+      end
+    end
     
     # Se o professor iniciou preenchimento por disciplina, buscar também registros por disciplina
     # Buscar disciplinas que pertencem às áreas de conhecimento
     discipline_ids_by_knowledge_area = {}
     all_contents_by_discipline = {}
+    all_makeup_contents_by_discipline = {}
     if started_as_discipline
       knowledge_area_ids.each do |knowledge_area_id|
         discipline_ids = Discipline.where(knowledge_area_id: knowledge_area_id)
@@ -2204,11 +2387,17 @@ class PendingRecordsCalculator
           .where(content_records: { classroom_id: classroom.id, teacher_id: record_teacher_ids })
           .where(discipline_id: all_discipline_ids)
           .where('content_records.record_date >= ? AND content_records.record_date <= ? AND content_records.record_date <= ?', start_date, end_date, today)
-          .pluck(:discipline_id, 'content_records.record_date')
-        
-        all_contents_by_discipline = discipline_content_data
-          .group_by { |d| d[0] }
-          .transform_values { |dates| dates.map { |d| d[1].to_date }.to_set }
+          .pluck(:discipline_id, 'content_records.record_date', 'content_records.entry_type')
+
+        all_contents_by_discipline = Hash.new { |hash, key| hash[key] = Set.new }
+        all_makeup_contents_by_discipline = Hash.new { |hash, key| hash[key] = Set.new }
+        discipline_content_data.each do |discipline_id, record_date, entry_type|
+          date = record_date.to_date
+          all_contents_by_discipline[discipline_id] << date
+          if entry_type.to_s == ContentRecordEntryTypes::MAKEUP
+            all_makeup_contents_by_discipline[discipline_id] << date
+          end
+        end
       end
     end
 
@@ -2252,21 +2441,26 @@ class PendingRecordsCalculator
         end
 
         content_dates_set = all_contents_by_knowledge_area[knowledge_area_id] || Set.new
+        makeup_content_dates = all_makeup_contents_by_knowledge_area[knowledge_area_id] || Set.new
         
         # Se o professor iniciou preenchimento por disciplina, também verificar registros por disciplina
         if started_as_discipline
           discipline_ids = discipline_ids_by_knowledge_area[knowledge_area_id] || []
           discipline_content_dates = Set.new
+          discipline_makeup_dates = Set.new
           discipline_ids.each do |discipline_id|
             discipline_content_dates.merge(all_contents_by_discipline[discipline_id] || Set.new)
+            discipline_makeup_dates.merge(all_makeup_contents_by_discipline[discipline_id] || Set.new)
           end
           # Combinar datas de área de conhecimento e disciplina
           content_dates_set = content_dates_set + discipline_content_dates
+          makeup_content_dates = makeup_content_dates + discipline_makeup_dates
         end
+        regular_content_dates = content_dates_set - makeup_content_dates
 
         # Calcular pendências baseado apenas no quadro ativo
         pending_frequency_dates = school_days_for_frequency.select { |date| date <= today && !frequency_dates_set.include?(date) }.to_a
-        pending_content_dates = school_days_for_content.select { |date| date <= today && !content_dates_set.include?(date) }.to_a
+        pending_content_dates = school_days_for_content.select { |date| date <= today && !regular_content_dates.include?(date) }.to_a
         
         # Lançamento em dia que continua letivo não fecha outro dia da semana.
         # Só compensa pendência o registro de um dia que saiu do quadro.
@@ -2312,18 +2506,18 @@ class PendingRecordsCalculator
         # Filtrar sábados pendentes baseado em eventos cadastrados
         pending_frequency_dates = filter_saturdays_by_events(pending_frequency_dates, classroom, school_calendar)
         pending_content_dates = filter_saturdays_by_events(pending_content_dates, classroom, school_calendar)
-        optional_holiday_makeup_dates = apply_optional_holidays!(
+        holiday_pending = apply_optional_holiday_pending!(
           pending_frequency_dates, pending_content_dates,
           classroom, classroom.period, start_date, end_date, today,
+          school_days_for_frequency: school_days_for_frequency,
+          school_days_for_content: school_days_for_content,
+          makeup_content_dates: makeup_content_dates,
           frequency_dates_set: frequency_dates_set,
           content_dates_set: content_dates_set,
           frequency_weekday_numbers: weekday_numbers,
           content_weekday_numbers: weekday_numbers,
           discarded_weekday_numbers: discarded_weekday_numbers
         )
-        
-        pending_frequency_count = pending_frequency_dates.count
-        pending_content_count = pending_content_dates.count
       else
         # Modo completo: frequência e conteúdo do turno, ou de quem ocupou esse turno.
         if is_general_frequency
@@ -2334,34 +2528,37 @@ class PendingRecordsCalculator
           frequencies = []
         end
 
-        content_records = KnowledgeAreaContentRecord
-          .joins(:content_record)
-          .joins(:knowledge_areas)
-          .where(content_records: { classroom_id: classroom.id, teacher_id: record_teacher_ids })
-          .where(knowledge_areas: { id: knowledge_area_id })
-          .where('content_records.record_date >= ? AND content_records.record_date <= ?', start_date, end_date)
-          .pluck('content_records.record_date')
-          .map(&:to_date)
+        content_records, makeup_content_dates = content_dates_and_makeups(
+          KnowledgeAreaContentRecord
+            .joins(:content_record)
+            .joins(:knowledge_areas)
+            .where(content_records: { classroom_id: classroom.id, teacher_id: record_teacher_ids })
+            .where(knowledge_areas: { id: knowledge_area_id })
+            .where('content_records.record_date >= ? AND content_records.record_date <= ?', start_date, end_date)
+            .pluck('content_records.record_date', 'content_records.entry_type')
+        )
         
         # Se o professor iniciou preenchimento por disciplina, também buscar registros por disciplina
         if started_as_discipline
           discipline_ids = discipline_ids_by_knowledge_area[knowledge_area_id] || []
           if discipline_ids.any?
-            discipline_content_records = DisciplineContentRecord
-              .joins(:content_record)
-              .where(content_records: { classroom_id: classroom.id, teacher_id: record_teacher_ids })
-              .where(discipline_id: discipline_ids)
-              .where('content_records.record_date >= ? AND content_records.record_date <= ?', start_date, end_date)
-              .pluck('content_records.record_date')
-              .map(&:to_date)
-            # Combinar datas de área de conhecimento e disciplina
-            content_records = (content_records + discipline_content_records).uniq
+            discipline_records, discipline_makeups = content_dates_and_makeups(
+              DisciplineContentRecord
+                .joins(:content_record)
+                .where(content_records: { classroom_id: classroom.id, teacher_id: record_teacher_ids })
+                .where(discipline_id: discipline_ids)
+                .where('content_records.record_date >= ? AND content_records.record_date <= ?', start_date, end_date)
+                .pluck('content_records.record_date', 'content_records.entry_type')
+            )
+            content_records = (content_records + discipline_records).uniq
+            makeup_content_dates += discipline_makeups
           end
         end
+        regular_content_dates = content_records.to_set - makeup_content_dates
 
         # Calcular dias pendentes baseado apenas no quadro ativo
         pending_frequency_dates = (school_days_for_frequency - frequencies).select { |date| date <= today }
-        pending_content_dates = (school_days_for_content - content_records).select { |date| date <= today }
+        pending_content_dates = school_days_for_content.select { |date| date <= today && !regular_content_dates.include?(date) }
         
         # Identificar registros em datas de quadro excluído
         frequency_dates_in_discarded = frequencies.select { |date| school_days_discarded.include?(date) && !school_days_for_frequency.include?(date) }
@@ -2407,19 +2604,48 @@ class PendingRecordsCalculator
         # Filtrar sábados pendentes baseado em eventos cadastrados
         pending_frequency_dates = filter_saturdays_by_events(pending_frequency_dates, classroom, school_calendar)
         pending_content_dates = filter_saturdays_by_events(pending_content_dates, classroom, school_calendar)
-        optional_holiday_makeup_dates = apply_optional_holidays!(
+        holiday_pending = apply_optional_holiday_pending!(
           pending_frequency_dates, pending_content_dates,
           classroom, classroom.period, start_date, end_date, today,
+          school_days_for_frequency: school_days_for_frequency,
+          school_days_for_content: school_days_for_content,
+          makeup_content_dates: makeup_content_dates,
           frequency_dates_set: frequencies,
           content_dates_set: content_records,
           frequency_weekday_numbers: weekday_numbers,
           content_weekday_numbers: weekday_numbers,
           discarded_weekday_numbers: discarded_weekday_numbers
         )
-        
-        pending_frequency_count = pending_frequency_dates.count
-        pending_content_count = pending_content_dates.count
       end
+
+      optional_holiday_makeup_dates = holiday_pending[:makeups]
+      frequency_groups = holiday_pending[:groups][:frequency]
+      content_groups = holiday_pending[:groups][:content]
+      regular_pending_frequency_dates = holiday_pending[:regular_frequency]
+      regular_pending_content_dates = holiday_pending[:regular_content]
+      pending_content_dates = reject_regular_content_already_recorded(
+        pending_content_dates,
+        content_groups,
+        started_as_discipline,
+        classroom,
+        discipline_ids_by_knowledge_area[knowledge_area_id],
+        today,
+        record_teacher_ids
+      )
+      frequency_labels = OptionalHoliday.format_pending_dates(
+        pending_frequency_dates,
+        groups: frequency_groups,
+        regular_dates: regular_pending_frequency_dates,
+        makeup_dates: optional_holiday_makeup_dates
+      )
+      content_labels = OptionalHoliday.format_pending_dates(
+        pending_content_dates,
+        groups: content_groups,
+        regular_dates: regular_pending_content_dates,
+        makeup_dates: optional_holiday_makeup_dates
+      )
+      pending_frequency_count = frequency_labels.size
+      pending_content_count = content_labels.size
 
       # Calcular carga horária (para turmas infantis, usar aproximação)
       weekly_hours = 0 # Turmas infantis não têm quadro de aulas
@@ -2446,18 +2672,14 @@ class PendingRecordsCalculator
       
       if !@count_only || @include_dates
         result[:pending_frequency_dates] = pending_frequency_dates.sort
-        # Se o professor iniciou preenchimento por disciplina, verificar se há registro por disciplina nas datas pendentes
-        if started_as_discipline
-          discipline_ids = discipline_ids_by_knowledge_area[knowledge_area_id] || []
-          result[:pending_content_dates] = pending_content_dates.reject do |date|
-            has_discipline_content_record_on_date?(
-              classroom, discipline_ids, date, today, teacher_ids: record_teacher_ids
-            )
-          end.sort
-        else
-          result[:pending_content_dates] = pending_content_dates.sort
-        end
+        result[:pending_content_dates] = pending_content_dates.sort
+        result[:pending_frequency_labels] = frequency_labels
+        result[:pending_content_labels] = content_labels
         result[:optional_holiday_makeup_dates] = optional_holiday_makeup_dates.to_a
+        result[:optional_holiday_frequency_groups] = frequency_groups
+        result[:optional_holiday_content_groups] = content_groups
+        result[:regular_pending_frequency_dates] = regular_pending_frequency_dates
+        result[:regular_pending_content_dates] = regular_pending_content_dates
       end
       
       results << result

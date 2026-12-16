@@ -23,44 +23,49 @@ RSpec.describe OptionalHolidayCalendarSynchronizer do
     )
   end
 
-  it 'creates a no-school event and a make-up extra-school event' do
+  it 'marks only the optional holiday as a day without school' do
     allow(SchoolCalendarEventDays).to receive(:update_school_days)
 
     described_class.new(holiday).sync
 
     events = SchoolCalendarEvent.where(optional_holiday_id: holiday.id, school_calendar_id: school_calendar.id)
-    expect(events.map(&:event_type)).to include(EventTypes::NO_SCHOOL, EventTypes::EXTRA_SCHOOL)
-    expect(events.find_by(event_type: EventTypes::NO_SCHOOL).start_date).to eq(holiday.holiday_date)
-    expect(events.find_by(event_type: EventTypes::EXTRA_SCHOOL).start_date).to eq(holiday.make_up_date)
+    expect(events.map(&:event_type)).to eq([EventTypes::NO_SCHOOL])
+    expect(events.first.start_date).to eq(holiday.holiday_date)
     expect(events.first.periods).to eq(%w[2])
   end
 
-  it 'creates one extra school event per course when makeup dates differ' do
+  it 'does not create or change school-day events when makeup dates are informed' do
     allow(SchoolCalendarEventDays).to receive(:update_school_days)
-    fundamental = create(:course, description: 'Fundamental')
-    eja = create(:course, description: 'EJA')
-    fundamental_classroom = create(:classroom, unity: unity, year: school_calendar.year)
-    eja_classroom = create(:classroom, unity: unity, year: school_calendar.year)
-    create(:classrooms_grade, classroom: fundamental_classroom, grade: create(:grade, course: fundamental))
-    create(:classrooms_grade, classroom: eja_classroom, grade: create(:grade, course: eja))
-    specific_date = holiday.make_up_date + 2.days
+    described_class.new(holiday).sync
+    snapshot = school_day_snapshot
+
+    create(
+      :optional_holiday_general_makeup,
+      optional_holiday: holiday,
+      make_up_date: holiday.make_up_date + 7.days,
+      user: user
+    )
+    course = create(:course, description: 'Fundamental')
+    create(:classroom, unity: unity, year: school_calendar.year).tap do |classroom|
+      create(:classrooms_grade, classroom: classroom, grade: create(:grade, course: course))
+    end
     create(
       :optional_holiday_course_makeup,
       optional_holiday: holiday,
-      course: fundamental,
-      make_up_date: specific_date
+      course: course,
+      make_up_date: holiday.make_up_date + 2.days
     )
 
     described_class.new(holiday).sync
 
-    events = SchoolCalendarEvent.where(
-      optional_holiday_id: holiday.id,
-      school_calendar_id: school_calendar.id,
-      event_type: EventTypes::EXTRA_SCHOOL
-    )
-    expect(events.find_by(course_id: fundamental.id).start_date).to eq(specific_date)
-    expect(events.find_by(course_id: eja.id).start_date).to eq(holiday.make_up_date)
-    expect(events.where(course_id: nil)).to be_empty
-    expect(events.map(&:coverage).uniq).to eq([EventCoverageType::BY_COURSE])
+    expect(school_day_snapshot).to eq(snapshot)
+  end
+
+  def school_day_snapshot
+    SchoolCalendarEvent.where(school_calendar_id: school_calendar.id).order(:id).map do |event|
+      event.attributes.slice(
+        'id', 'event_type', 'start_date', 'end_date', 'equivalent_weekday', 'coverage', 'course_id', 'legend'
+      )
+    end
   end
 end
