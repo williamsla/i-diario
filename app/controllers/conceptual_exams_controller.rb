@@ -121,24 +121,28 @@ class ConceptualExamsController < ApplicationController
   def create
     begin
       set_options_by_user
-      @conceptual_exam = find_or_initialize_conceptual_exam
-
-      authorize @conceptual_exam
 
       only_one_conceptual_avaliation = GeneralConfiguration.annual_conceptual_evaluation?
 
       if only_one_conceptual_avaliation
         enrollment_classroom = StudentEnrollmentClassroom.by_classroom(resource_params[:classroom_id]).by_student(resource_params[:student_id]).first
-        step = find_step_by_date(enrollment_classroom.joined_at)
-        record_at = (enrollment_classroom.joined_at.to_date < step.start_at) ? step.start_at : enrollment_classroom.joined_at.to_date
+        step, record_at = annual_conceptual_entry(@classroom, enrollment_classroom.joined_at)
+        if step.present?
+          params[:conceptual_exam][:step_id] = step.id
+          params[:conceptual_exam][:recorded_at] = record_at
+        end
       else
         step = steps_fetcher(@classroom).step_by_id(resource_params[:step_id])
         record_at = resource_params[:recorded_at].to_date
       end
 
+      @conceptual_exam = find_or_initialize_conceptual_exam
+
+      authorize @conceptual_exam
+
       redirect_unless_can_launch_in_step!(step, conceptual_exams_path)
       return if performed?
-      
+
       resource_params_changed = resource_params.merge!("step_id": step.id)
       resource_params_changed = resource_params_changed.merge!("step_number": step.step_number)
       resource_params_changed = resource_params_changed.merge!("recorded_at": record_at)
@@ -171,6 +175,7 @@ class ConceptualExamsController < ApplicationController
     @conceptual_exam.assign_attributes(resource_params)
     @conceptual_exam.teacher_id = current_teacher_id
     @conceptual_exam.current_user = current_user
+    refresh_annual_conceptual_date(@conceptual_exam)
 
     redirect_unless_can_launch_in_step!(@conceptual_exam.step, conceptual_exams_path)
     return if performed?
@@ -344,17 +349,19 @@ class ConceptualExamsController < ApplicationController
         values_by_discipline = (disciplines_hash || {}).reject { |_d, v| v.blank? }
         next if values_by_discipline.empty?
 
-        # Mantém a etapa do formulário para o registro ser encontrado ao reabrir o lote.
-        # No modo anual, só ajustamos a data de lançamento conforme a enturmação.
+        # No modo anual, cada aluno fica na etapa em que entrou, no último dia letivo.
+        # Entrada anterior à 1ª etapa usa a 1ª etapa.
         step = @step
         record_at = base_record_at
 
         if only_one
           enrollment = StudentEnrollmentClassroom.by_classroom(@classroom.id).by_student(student_id).first
-          if enrollment && step
-            joined_at = enrollment.joined_at.to_date
-            record_at = joined_at < step.start_at ? step.start_at : joined_at
-            record_at = batch_valid_recorded_at(step, record_at, @classroom)
+          if enrollment
+            entry_step, entry_date = annual_conceptual_entry(@classroom, enrollment.joined_at)
+            if entry_step.present? && entry_date.present?
+              step = entry_step
+              record_at = entry_date
+            end
           end
         end
 
@@ -448,6 +455,7 @@ class ConceptualExamsController < ApplicationController
     @conceptual_exam.unity_id = @conceptual_exam.classroom.unity_id
     @classroom = @conceptual_exam.classroom
     @conceptual_exam.step_id = find_step_id
+    refresh_annual_conceptual_date(@conceptual_exam) if action_name == 'edit'
 
     authorize @conceptual_exam
     set_options_by_user
@@ -528,6 +536,46 @@ class ConceptualExamsController < ApplicationController
     end
 
     step
+  end
+
+  # Avaliação anual: último dia letivo da etapa em que o aluno entrou.
+  # Se a entrada for anterior à 1ª etapa, usa a 1ª etapa.
+  def annual_conceptual_entry(classroom, joined_at)
+    return if classroom.blank? || joined_at.blank?
+
+    fetcher = StepsFetcher.new(classroom)
+    year_steps = fetcher.steps
+    return if year_steps.blank?
+
+    joined_on = joined_at.to_date
+    first_step = year_steps.first
+    step = if joined_on < first_step.start_at.to_date
+             first_step
+           else
+             fetcher.step_by_date(joined_on) || first_step
+           end
+
+    [step, batch_last_date_of_step(step)]
+  end
+
+  # Na edição, a data acompanha o encerramento atual da etapa de entrada.
+  def refresh_annual_conceptual_date(conceptual_exam)
+    return unless GeneralConfiguration.annual_conceptual_evaluation?
+
+    classroom = conceptual_exam.classroom
+    return if classroom.blank? || conceptual_exam.student_id.blank?
+
+    enrollment = StudentEnrollmentClassroom.by_classroom(classroom.id)
+                                           .by_student(conceptual_exam.student_id)
+                                           .first
+    return if enrollment.blank? || enrollment.joined_at.blank?
+
+    step, record_at = annual_conceptual_entry(classroom, enrollment.joined_at)
+    return if step.blank? || record_at.blank?
+
+    conceptual_exam.step_id = step.id
+    conceptual_exam.step_number = step.step_number
+    conceptual_exam.recorded_at = record_at
   end
 
   def find_conceptual_exam

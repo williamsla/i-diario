@@ -294,4 +294,77 @@ RSpec.describe ConceptualExamsController, type: :controller do
       expect(other_value.reload.value.to_d).to eq(8.to_d)
     end
   end
+
+  describe '#annual_conceptual_entry' do
+    let(:year) { Date.current.year }
+    let(:entry_unity) { create(:unity) }
+    let(:entry_calendar) { create(:school_calendar, unity: entry_unity, year: year) }
+    let(:entry_classroom) do
+      create(
+        :classroom,
+        :with_classroom_four_bimester_steps,
+        unity: entry_unity,
+        year: year,
+        school_calendar: entry_calendar
+      )
+    end
+
+    it 'usa o último dia letivo da etapa em que a aluna entrou' do
+      joined_at = Date.new(year, 4, 10)
+      step, recorded_at = controller.send(:annual_conceptual_entry, entry_classroom, joined_at)
+
+      expect(step.step_number).to eq(2)
+      expect(recorded_at).to eq(controller.send(:batch_last_date_of_step, step))
+      expect(step.school_calendar_step_day?(recorded_at)).to eq(true)
+    end
+
+    it 'usa a primeira etapa quando a entrada é anterior a ela' do
+      joined_at = Date.new(year, 1, 15)
+      step, recorded_at = controller.send(:annual_conceptual_entry, entry_classroom, joined_at)
+
+      expect(step.step_number).to eq(1)
+      expect(recorded_at).to eq(controller.send(:batch_last_date_of_step, step))
+      expect(step.school_calendar_step_day?(recorded_at)).to eq(true)
+    end
+
+    it 'atualiza a data da avaliação quando o encerramento da etapa muda' do
+      previous = GeneralConfiguration.current.annual_conceptual_evaluation
+      GeneralConfiguration.current.update!(annual_conceptual_evaluation: true)
+
+      grade = create(:grade)
+      classrooms_grade = create(
+        :classrooms_grade,
+        :score_type_concept,
+        classroom: entry_classroom,
+        grade: grade
+      )
+      student = create(:student)
+      create(
+        :student_enrollment_classroom,
+        classrooms_grade: classrooms_grade,
+        student_enrollment: create(:student_enrollment, student: student),
+        joined_at: Date.new(year, 4, 10).to_s,
+        left_at: ''
+      )
+
+      step, old_date = controller.send(:annual_conceptual_entry, entry_classroom, Date.new(year, 4, 10))
+      exam = ConceptualExam.new(
+        classroom: entry_classroom,
+        student: student,
+        recorded_at: old_date,
+        step_number: step.step_number,
+        unity_id: entry_classroom.unity_id
+      )
+      exam.save!(validate: false)
+
+      step.update!(end_at: Date.new(year, 4, 15))
+      controller.send(:refresh_annual_conceptual_date, exam)
+
+      expect(exam.recorded_at.to_date).to be <= Date.new(year, 4, 15)
+      expect(exam.recorded_at.to_date).not_to eq(old_date.to_date)
+      expect(exam.step.school_calendar_step_day?(exam.recorded_at)).to eq(true)
+    ensure
+      GeneralConfiguration.current.update!(annual_conceptual_evaluation: previous)
+    end
+  end
 end
