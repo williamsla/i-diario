@@ -116,6 +116,11 @@ class ExamRecordAllStepsAveragesReport < BaseReport
       [first_recovery_step, second_recovery_step, two_step_recovery_step]
     )
     school_calendar_id = StepsFetcher.new(@classroom).school_calendar&.id
+    discipline_situations = StudentDisciplineSituationFromIeducarFetcher.by_enrollment(
+      @classroom,
+      @discipline,
+      @students_enrollments
+    )
 
     @students_enrollments.each do |student_enrollment|
       student_id = student_enrollment.student_id
@@ -265,20 +270,21 @@ class ExamRecordAllStepsAveragesReport < BaseReport
     # Headers finais
     rec_final_header = make_cell(content: "Rec\nFinal", size: 7, font_style: :bold, background_color: SEMESTER_AVG_BG_COLOR, align: :center, valign: :center)
     final_average_header = make_cell(content: "Média\nFinal", size: 7, font_style: :bold, background_color: FINAL_AVG_BG_COLOR, align: :center, valign: :center)
+    situation_header = make_cell(content: "Situação", size: 7, font_style: :bold, background_color: 'FFFFFF', align: :center, valign: :center)
 
     headers = if two_step_layout
                 # 1ª Etapa | 2ª Etapa | MP Semestre | Rec Semestre | Média Semestre | Rec Final | Média Final
                 [sequential_number_header, student_name_header] +
                   first_semester_step_headers +
                   second_semester_step_headers +
-                  [mp_semester_header, rec_semester_header, media_semester_header, rec_final_header, final_average_header]
+                  [mp_semester_header, rec_semester_header, media_semester_header, rec_final_header, final_average_header, situation_header]
               else
                 # 1ª, 2ª, MP 1º Sem, Rec. 1º Sem, Média 1º Sem, 3ª, 4ª, MP 2º Sem, Rec 2º Sem, Média 2º Sem, Rec Final, Média Final
                 [sequential_number_header, student_name_header] +
                   first_semester_step_headers +
                   [mp_first_sem_header, rec_first_sem_header, final_first_sem_header] +
                   second_semester_step_headers +
-                  [mp_second_sem_header, rec_second_sem_header, final_second_sem_header, rec_final_header, final_average_header]
+                  [mp_second_sem_header, rec_second_sem_header, final_second_sem_header, rec_final_header, final_average_header, situation_header]
               end
 
     students_data = []
@@ -320,6 +326,7 @@ class ExamRecordAllStepsAveragesReport < BaseReport
 
       row << make_cell(content: localize_score(final_recoveries[student_enrollment.id]), size: 7, align: :center, background_color: SEMESTER_AVG_BG_COLOR)
       row << make_cell(content: localize_score(final_averages[student_enrollment.id]), size: 7, align: :center, font_style: :bold, background_color: FINAL_AVG_BG_COLOR)
+      row << situation_cell(discipline_situations, student_enrollment)
 
       students_data << row
     end
@@ -333,6 +340,12 @@ class ExamRecordAllStepsAveragesReport < BaseReport
     end
   end
 
+
+  def situation_cell(discipline_situations, student_enrollment)
+    label = discipline_situations[student_enrollment.api_code.to_s].to_s
+
+    make_cell(content: label, size: 6, align: :center, valign: :center)
+  end
 
   def localize_score(score)
     return '' if score.blank?

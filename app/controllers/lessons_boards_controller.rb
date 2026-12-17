@@ -52,11 +52,18 @@ class LessonsBoardsController < ApplicationController
   def update
     load_archived_lessons_for_display if resource.discarded?
 
-    resource.assign_attributes(resource_params.to_h)
+    attributes = resource_params.to_h
+    duplicate_lesson_ids = []
+    unless resource.discarded?
+      attributes, duplicate_lesson_ids = LessonsBoard.merge_duplicate_lesson_attributes(attributes)
+    end
+
+    resource.assign_attributes(attributes)
 
     authorize resource
 
     if resource.save
+      resource.discard_duplicate_lessons(duplicate_lesson_ids)
       respond_with resource, location: lessons_boards_path(show_archived: resource.discarded? ? 1 : nil)
     else
       @classrooms = Classroom.where(unity_id: resource.classrooms_grade.classroom&.unity&.id)
@@ -435,6 +442,7 @@ class LessonsBoardsController < ApplicationController
     if resource.discarded?
       load_archived_lessons_for_display
     else
+      resource.consolidate_duplicate_lessons!
       ActiveRecord::Associations::Preloader.new.preload(
         resource,
         lessons_board_lessons: :lessons_board_lesson_weekdays

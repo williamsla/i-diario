@@ -1,3 +1,10 @@
+a.final-recovery-pending-link,
+a.final-recovery-pending-link:hover,
+a.final-recovery-pending-link:focus {
+  color: #fff;
+  text-decoration: none;
+}
+
 /* Desktop: cartões com nome completo e período */
 .pending-steps-selector {
   margin-bottom: 16px;

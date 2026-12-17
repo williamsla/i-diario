@@ -98,6 +98,11 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
     first_semester_steps = @steps.first((total_steps.to_f / 2).ceil)
     second_semester_steps = @steps.last(total_steps - first_semester_steps.size)
     recovery_scores = SchoolTermRecoveryScoresFetcher.new(@classroom, @discipline, @steps)
+    discipline_situations = StudentDisciplineSituationFromIeducarFetcher.by_enrollment(
+      @classroom,
+      @discipline,
+      @students_enrollments
+    )
 
     @students_enrollments.each do |student_enrollment|
       student_id = student_enrollment.student_id
@@ -176,10 +181,11 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
     # Headers finais
     rec_final_header = make_cell(content: "Rec\nFinal", size: 7, font_style: :bold, background_color: SEMESTER_AVG_BG_COLOR, align: :center, valign: :center)
     final_average_header = make_cell(content: "Média\nFinal", size: 7, font_style: :bold, background_color: FINAL_AVG_BG_COLOR, align: :center, valign: :center)
+    situation_header = make_cell(content: "Situação", size: 7, font_style: :bold, background_color: 'FFFFFF', align: :center, valign: :center)
 
     headers = [sequential_number_header, student_name_header] + 
               step_headers +
-              [rec_final_header, final_average_header]
+              [rec_final_header, final_average_header, situation_header]
 
     students_data = []
     @students_enrollments.each_with_index do |student_enrollment, index|
@@ -202,6 +208,7 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
       
       row << make_cell(content: localize_score(final_recovery), size: 7, align: :center, background_color: SEMESTER_AVG_BG_COLOR)
       row << make_cell(content: localize_score(final_average), size: 7, align: :center, font_style: :bold, background_color: FINAL_AVG_BG_COLOR)
+      row << situation_cell(discipline_situations, student_enrollment)
 
       students_data << row
     end
@@ -224,6 +231,12 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
       @classroom.id,
       step
     ).calculate(score)
+  end
+
+  def situation_cell(discipline_situations, student_enrollment)
+    label = discipline_situations[student_enrollment.api_code.to_s].to_s
+
+    make_cell(content: label, size: 6, align: :center, valign: :center)
   end
 
   def localize_score(score)

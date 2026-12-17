@@ -466,11 +466,17 @@ $(function(){
     '</button>';
   }
 
-  function renderFinalRecoveryCountBadge(count) {
+  function finalRecoveryRecordUrl(disciplineId) {
+    return Routes.open_final_recovery_dashboard_teacher_pending_records_pt_br_path({
+      discipline_id: disciplineId
+    });
+  }
+
+  function renderFinalRecoveryCountBadge(count, disciplineId) {
     if (count > 0) {
-      return '<span class="btn" style="border-radius: 20px; padding: 6px 15px; cursor: default; background-color: #ff9800; color: white;" title="Alunos em exame final sem nota de recuperação lançada.">' +
+      return '<a class="btn final-recovery-pending-link" href="' + finalRecoveryRecordUrl(disciplineId) + '" style="border-radius: 20px; padding: 6px 15px; cursor: pointer; background-color: #ff9800; color: white; text-decoration: none;" title="Abrir o registro de recuperação final desta disciplina.">' +
         count + ' aluno(s)' +
-      '</span>';
+      '</a>';
     }
 
     return '<span class="btn" style="border-radius: 20px; padding: 6px 15px; cursor: default; color: green; font-size: 30px;" title="Todos os alunos em exame final têm nota de recuperação lançada.">' +
@@ -533,7 +539,7 @@ $(function(){
             return;
           }
 
-          $cell.html(renderFinalRecoveryCountBadge(parseInt(count, 10) || 0));
+          $cell.html(renderFinalRecoveryCountBadge(parseInt(count, 10) || 0, disciplineId));
         });
 
         bindFinalRecoveryWaitingStepsTooltips($('#step-data-container'));

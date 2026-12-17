@@ -42,6 +42,137 @@ class LessonsBoard < ActiveRecord::Base
     lessons_board_lessons.with_discarded.undiscard_all
   end
 
+  # Duas linhas com o mesmo número de aula são um registro repetido.
+  # O dia vazio herda o professor da outra linha. Se os dois dias estão
+  # preenchidos, permanece o da primeira linha.
+  def consolidate_duplicate_lessons!
+    groups = lessons_board_lessons.includes(:lessons_board_lesson_weekdays).order(:id).to_a
+                                   .group_by { |lesson| lesson.lesson_number.to_s }
+    changed = false
+
+    transaction do
+      groups.each do |lesson_number, group|
+        next if lesson_number.blank? || group.size < 2
+
+        keeper = group.first
+        group.drop(1).each do |extra|
+          merge_persisted_weekdays!(keeper, extra)
+          extra.discard
+          changed = true
+        end
+      end
+    end
+
+    lessons_board_lessons.reset if changed
+    changed
+  end
+
+  def discard_duplicate_lessons(ids)
+    return if ids.blank?
+
+    lessons_board_lessons.where(id: ids).find_each(&:discard)
+    lessons_board_lessons.reset
+  end
+
+  def self.merge_duplicate_lesson_attributes(attributes)
+    attributes = attributes.deep_dup
+    raw_lessons = attributes['lessons_board_lessons_attributes'] || attributes[:lessons_board_lessons_attributes]
+    return [attributes, []] if raw_lessons.blank?
+
+    lessons = normalize_lesson_attributes(raw_lessons)
+    numbered, unnumbered = lessons.partition { |lesson| lesson['lesson_number'].present? }
+    merged = []
+    extra_ids = []
+
+    numbered.group_by { |lesson| lesson['lesson_number'].to_s }.each_value do |group|
+      if group.one?
+        merged << group.first
+        next
+      end
+
+      keeper = group.find { |lesson| lesson['id'].present? } || group.first
+      group.each do |lesson|
+        next if lesson.equal?(keeper)
+
+        merge_weekday_attribute_hashes!(keeper, lesson)
+        extra_ids << lesson['id'] if lesson['id'].present?
+      end
+      merged << keeper
+    end
+
+    attributes['lessons_board_lessons_attributes'] = index_attributes(merged + unnumbered)
+    attributes.delete(:lessons_board_lessons_attributes)
+    [attributes, extra_ids]
+  end
+
+  def self.normalize_lesson_attributes(raw_lessons)
+    values = raw_lessons.is_a?(Hash) ? raw_lessons.values : raw_lessons
+    values.map { |lesson| stringify_attributes(lesson) }
+  end
+  private_class_method :normalize_lesson_attributes
+
+  def self.stringify_attributes(value)
+    hash = value.respond_to?(:to_unsafe_h) ? value.to_unsafe_h : value.to_h
+    hash.stringify_keys
+  end
+  private_class_method :stringify_attributes
+
+  def self.weekday_attribute_list(lesson)
+    raw = lesson['lessons_board_lesson_weekdays_attributes']
+    return [] if raw.blank?
+
+    values = raw.is_a?(Hash) ? raw.values : raw
+    values.map { |day| stringify_attributes(day) }
+  end
+  private_class_method :weekday_attribute_list
+
+  def self.merge_weekday_attribute_hashes!(keeper, extra)
+    keeper_days = weekday_attribute_list(keeper)
+
+    weekday_attribute_list(extra).each do |day|
+      teacher_id = day['teacher_discipline_classroom_id']
+      next if teacher_id.blank? || teacher_id.to_s == 'empty'
+
+      current = keeper_days.find { |item| item['weekday'].to_s == day['weekday'].to_s }
+      if current.nil?
+        keeper_days << day.except('id')
+      elsif current['teacher_discipline_classroom_id'].blank? || current['teacher_discipline_classroom_id'].to_s == 'empty'
+        current['teacher_discipline_classroom_id'] = teacher_id
+      end
+    end
+
+    keeper['lessons_board_lesson_weekdays_attributes'] = index_attributes(keeper_days)
+  end
+  private_class_method :merge_weekday_attribute_hashes!
+
+  def self.index_attributes(list)
+    list.each_with_index.each_with_object({}) do |(item, index), indexed|
+      indexed[index.to_s] = item
+    end
+  end
+  private_class_method :index_attributes
+
+  def merge_persisted_weekdays!(keeper, extra)
+    keeper_weekdays = keeper.lessons_board_lesson_weekdays.to_a
+
+    extra.lessons_board_lesson_weekdays.each do |weekday|
+      teacher_id = weekday.teacher_discipline_classroom_id
+      next if teacher_id.blank?
+
+      current = keeper_weekdays.find { |item| item.weekday.to_s == weekday.weekday.to_s }
+      if current.nil?
+        created = keeper.lessons_board_lesson_weekdays.create!(
+          weekday: weekday.weekday,
+          teacher_discipline_classroom_id: teacher_id
+        )
+        keeper_weekdays << created
+      elsif current.teacher_discipline_classroom_id.blank?
+        current.update!(teacher_discipline_classroom_id: teacher_id)
+      end
+    end
+  end
+  private :merge_persisted_weekdays!
+
   # date <= arquivado até => quadro daquela vigência; depois disso => quadro ativo.
   # discarded_at é end_of_day em Brasília (no UTC cai no dia seguinte).
   def self.ids_covering_date(classroom_id, date)

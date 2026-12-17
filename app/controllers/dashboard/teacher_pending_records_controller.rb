@@ -148,6 +148,26 @@ class Dashboard::TeacherPendingRecordsController < ApplicationController
     render json: summary.payload
   end
 
+  def open_final_recovery
+    discipline = discipline_allocated_to_current_teacher
+    if discipline.blank?
+      redirect_to root_path, alert: 'Não foi possível abrir a recuperação final desta disciplina.'
+      return
+    end
+
+    current_user.update!(
+      current_discipline_id: discipline.id,
+      current_knowledge_area_id: discipline.knowledge_area_id
+    )
+
+    record = final_recovery_record_for(discipline)
+    if record
+      redirect_to edit_final_recovery_diary_record_path(record)
+    else
+      redirect_to new_final_recovery_diary_record_path
+    end
+  end
+
   def dates
     return render json: { error: 'Parâmetros inválidos' }, status: :bad_request if params[:step_id].blank? || (params[:discipline_id].blank? && params[:knowledge_area_id].blank?)
 
@@ -186,6 +206,29 @@ class Dashboard::TeacherPendingRecordsController < ApplicationController
   def last_step?(steps, step)
     last_step = steps.max_by(&:end_at)
     last_step.present? && last_step.id == step.id
+  end
+
+  def discipline_allocated_to_current_teacher
+    return if params[:discipline_id].blank? || current_user_classroom.blank? || current_teacher.blank?
+
+    Discipline.by_teacher_and_classroom(current_teacher.id, current_user_classroom.id)
+              .find_by(id: params[:discipline_id])
+  end
+
+  def final_recovery_record_for(discipline)
+    return if current_school_calendar.blank?
+
+    FinalRecoveryDiaryRecord
+      .joins(:recovery_diary_record)
+      .where(school_calendar_id: current_school_calendar.id)
+      .where(
+        recovery_diary_records: {
+          classroom_id: current_user_classroom.id,
+          discipline_id: discipline.id
+        }
+      )
+      .order('recovery_diary_records.recorded_at DESC')
+      .first
   end
 end
 

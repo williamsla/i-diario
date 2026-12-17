@@ -116,6 +116,7 @@ Rails.application.routes.draw do
         collection do
           get :dates
           get :final_recovery
+          get :open_final_recovery
         end
       end
     end
