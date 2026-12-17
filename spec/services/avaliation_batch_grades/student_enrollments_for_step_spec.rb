@@ -41,6 +41,32 @@ RSpec.describe AvaliationBatchGrades::StudentEnrollmentsForStep, type: :service 
     probe.new(old_classroom, discipline, step).ids
   end
 
+  def step_probe(step)
+    probe = Class.new do
+      include AvaliationBatchGrades::StudentEnrollmentsForStep
+
+      def initialize(classroom, discipline, step)
+        @classroom = classroom
+        @discipline = discipline
+        @step = step
+      end
+
+      def active_for(enrollment)
+        student_active_in_step?(enrollment)
+      end
+
+      def message_for(enrollment)
+        batch_student_status_message(enrollment, student_active_in_step?(enrollment))
+      end
+
+      private
+
+      attr_reader :classroom, :discipline, :step
+    end
+
+    probe.new(old_classroom, discipline, step)
+  end
+
   def create_enrollment_in(classrooms_grade, student_enrollment, joined_at:, left_at:)
     create(
       :student_enrollment_classroom,
@@ -91,6 +117,13 @@ RSpec.describe AvaliationBatchGrades::StudentEnrollmentsForStep, type: :service 
           expect(student_ids_for(step)).not_to include(student.id)
           expect(student_ids_for(step)).to include(staying_student.id)
         end
+      end
+
+      it 'não marca transferência quando a saída está dentro da etapa' do
+        probe = step_probe(steps.first)
+
+        expect(probe.active_for(student_enrollment)).to eq(true)
+        expect(probe.message_for(student_enrollment)).to be_nil
       end
     end
 

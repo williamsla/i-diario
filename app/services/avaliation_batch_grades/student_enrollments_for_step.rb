@@ -1,11 +1,9 @@
 # frozen_string_literal: true
 
 module AvaliationBatchGrades
-  # Alunos da turma/disciplina na etapa, incluindo inativos (transferido, fora do período)
-  # e quem só chegou depois que a etapa já tinha acabado.
-  # "Ativo" = enturmado na data de referência (último dia da etapa).
-  # Pode liberar nota = inativo na data de referência, mas com overlap na etapa
-  # ou enturmado após o fim da etapa.
+  # Alunos da turma/disciplina na etapa, incluindo quem só chegou depois que a etapa acabou.
+  # "Ativo" = cursou algum dia da etapa. Saída dentro do período não é transferência.
+  # Pode liberar nota = chegou depois do encerramento da etapa.
   module StudentEnrollmentsForStep
     extend ActiveSupport::Concern
 
@@ -58,16 +56,12 @@ module AvaliationBatchGrades
       classroom.is_a?(Classroom) ? classroom : Classroom.find(classroom)
     end
 
-    def batch_reference_date
-      (step.end_at.presence || step.start_at).to_date
-    end
-
     def student_active_in_step?(student_enrollment)
       student_active_in_step_by_student_id?(student_enrollment.student_id)
     end
 
     def student_active_in_step_by_student_id?(student_id)
-      classroom_secs_for_student(student_id).any? { |sec| covers_date?(sec, batch_reference_date) }
+      student_attended_step_by_student_id?(student_id)
     end
 
     def student_attended_step?(student_enrollment)
@@ -169,18 +163,6 @@ module AvaliationBatchGrades
       return true if left.blank?
 
       left >= start_date
-    end
-
-    def covers_date?(sec, date)
-      date = date.to_date
-      joined = parse_date(sec.joined_at)
-      return false if joined.blank? || date < joined
-
-      left = effective_left_at(sec)
-      return false if left.present? && left == joined
-      return true if left.blank?
-
-      date <= left
     end
 
     # Sem data de saída, a entrada numa turma seguinte encerra a turma de origem.
@@ -295,12 +277,12 @@ module AvaliationBatchGrades
       step_end = step.end_at.to_date
       step_start = step.start_at.to_date
 
-      if left_at.present? && left_at <= step_end
+      if left_at.present? && left_at < step_start
         I18n.t(
           'avaliations.batch.transferred_on',
           date: I18n.l(left_at, format: :default)
         )
-      elsif joined_at.present? && joined_at > step_start
+      elsif joined_at.present? && joined_at > step_end
         I18n.t(
           'avaliations.batch.joined_on',
           date: I18n.l(joined_at, format: :default)
