@@ -1,20 +1,23 @@
 # frozen_string_literal: true
 
 module AvaliationBatchGrades
-  # Alunos da turma/disciplina na etapa, incluindo quem só chegou depois que a etapa acabou.
-  # "Ativo" = cursou algum dia da etapa. Saída dentro do período não é transferência.
-  # Pode liberar nota = chegou depois do encerramento da etapa.
+  # Alunos da turma/disciplina na etapa.
+  # Entra quem já estava na turma antes da etapa, mesmo que tenha saído,
+  # e quem chegou depois que a etapa acabou.
+  # "Ativo" = cursou algum dia da etapa.
   module StudentEnrollmentsForStep
     extend ActiveSupport::Concern
 
     private
 
     def batch_student_enrollments
-      (enrollments_overlapping_step + enrollments_joined_after_step).uniq(&:student_id)
+      (enrollments_joined_by_step_end + enrollments_joined_after_step).uniq(&:student_id)
     end
 
-    def enrollments_overlapping_step
-      student_enrollments_by_date_range(step.start_at, step.end_at)
+    # Quem entrou na turma até o fim da etapa continua nas etapas seguintes,
+    # mesmo que a saída tenha sido antes desta etapa.
+    def enrollments_joined_by_step_end
+      student_enrollments_by_date_range(classroom_first_day, step.end_at)
     end
 
     def enrollments_joined_after_step
@@ -52,6 +55,13 @@ module AvaliationBatchGrades
       calendar&.last_day || Date.new(classroom_record.year, 12, 31)
     end
 
+    def classroom_first_day
+      @classroom_first_day ||= begin
+        first_step = StepsFetcher.new(classroom_record).steps.first
+        (first_step && first_step.start_at.to_date) || Date.new(classroom_record.year, 1, 1)
+      end
+    end
+
     def classroom_record
       classroom.is_a?(Classroom) ? classroom : Classroom.find(classroom)
     end
@@ -81,8 +91,7 @@ module AvaliationBatchGrades
     def student_can_unlock_notes_by_student_id?(student_id)
       return false if student_active_in_step_by_student_id?(student_id)
 
-      student_attended_step_by_student_id?(student_id) ||
-        student_joined_after_step_by_student_id?(student_id)
+      classroom_secs_for_student(student_id).any?
     end
 
     def student_joined_after_step_by_student_id?(student_id)
@@ -119,8 +128,22 @@ module AvaliationBatchGrades
           []
         end
 
-        (linked + unlinked).uniq(&:id)
+        prefer_current_classroom_links((linked + unlinked).uniq(&:id))
       end
+    end
+
+    # Duplicata do início do ano: a matrícula desativada guarda saída em 26/02.
+    # Se o aluno tem enturmação ativa nesta turma, ela é a única considerada.
+    def prefer_current_classroom_links(secs)
+      secs.group_by { |sec| sec.student_enrollment.try(:student_id) }.flat_map do |_student_id, student_secs|
+        active_links = student_secs.select { |sec| enrollment_active?(sec) }
+        open_links = active_links.select { |sec| parse_date(sec.left_at).blank? }
+        open_links.presence || active_links.presence || student_secs
+      end
+    end
+
+    def enrollment_active?(sec)
+      sec.student_enrollment.try(:active).to_i == IeducarBooleanState::ACTIVE.to_i
     end
 
     def sibling_enrollment_classrooms

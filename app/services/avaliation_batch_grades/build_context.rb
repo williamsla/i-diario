@@ -307,11 +307,12 @@ module AvaliationBatchGrades
       end
     end
 
-    # Aluno fora da etapa não tem nota local. A nota do i-Educar aparece no campo
-    # para consulta e fica gravada só como média final da etapa.
+    # A consulta ao i-Educar fica só para quem chegou depois do fim da etapa.
+    # Quem entrou antes continua na lista, sem buscar nota remota.
     def remote_note_for(student, active, notes)
       return if active
       return if notes.any?(&:present?)
+      return unless student_joined_after_step_by_student_id?(student.id)
       return if discipline.try(:api_code).blank? || step.try(:step_number).blank?
 
       lookup = ieducar_notes.lookup_for_student(

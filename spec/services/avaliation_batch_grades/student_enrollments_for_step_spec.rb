@@ -110,12 +110,11 @@ RSpec.describe AvaliationBatchGrades::StudentEnrollmentsForStep, type: :service 
         )
       end
 
-      it 'mantém o aluno na etapa em que ainda estava na turma de origem' do
+      it 'mantém o aluno na etapa em que estudou e nas etapas seguintes' do
         expect(student_ids_for(steps.first)).to include(student.id, staying_student.id)
 
         steps.to_a.drop(1).each do |step|
-          expect(student_ids_for(step)).not_to include(student.id)
-          expect(student_ids_for(step)).to include(staying_student.id)
+          expect(student_ids_for(step)).to include(student.id, staying_student.id)
         end
       end
 
@@ -144,9 +143,38 @@ RSpec.describe AvaliationBatchGrades::StudentEnrollmentsForStep, type: :service 
         )
       end
 
-      it 'mantém o aluno no período em que estudou na turma de origem' do
+      it 'mantém o aluno nas etapas seguintes mesmo com a matrícula antiga inativa' do
         expect(student_ids_for(steps.first)).to include(student.id)
-        expect(student_ids_for(steps.to_a[1])).not_to include(student.id)
+        expect(student_ids_for(steps.to_a[1])).to include(student.id)
+      end
+    end
+
+    context 'quando a matrícula duplicada foi desativada' do
+      let(:duplicate_enrollment) { create(:student_enrollment, student: student, active: 0) }
+
+      before do
+        create_enrollment_in(
+          old_classrooms_grade,
+          duplicate_enrollment,
+          joined_at: "#{year}-01-01",
+          left_at: left_at.to_s
+        )
+        create_enrollment_in(
+          old_classrooms_grade,
+          student_enrollment,
+          joined_at: "#{year}-01-01",
+          left_at: ''
+        )
+      end
+
+      it 'considera só a enturmação ativa e não mostra a saída da duplicata' do
+        steps.each do |step|
+          probe = step_probe(step)
+
+          expect(student_ids_for(step)).to include(student.id)
+          expect(probe.active_for(student_enrollment)).to eq(true)
+          expect(probe.message_for(student_enrollment)).to be_nil
+        end
       end
     end
 
@@ -166,11 +194,11 @@ RSpec.describe AvaliationBatchGrades::StudentEnrollmentsForStep, type: :service 
         )
       end
 
-      it 'usa a entrada na turma nova como saída e mantém o aluno só até essa data' do
+      it 'usa a entrada na turma nova como saída e mantém o aluno nas etapas seguintes' do
         expect(student_ids_for(steps.first)).to include(student.id)
 
         steps.to_a.drop(1).each do |step|
-          expect(student_ids_for(step)).not_to include(student.id)
+          expect(student_ids_for(step)).to include(student.id)
         end
       end
     end
