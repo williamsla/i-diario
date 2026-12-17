@@ -103,6 +103,26 @@ RSpec.describe StudentAverageFromIeducarFetcher, type: :service do
     expect(lookup).not_to be_found
   end
 
+  it 'mantém o texto do conceito vindo do i-Educar' do
+    allow(api).to receive(:fetch_by_discipline).and_return([{ 'stage' => 1, 'score' => 'B' }])
+
+    lookup = fetcher.concept_lookup_from_enrollments([enrollment], '30', 1)
+
+    expect(lookup).to be_found
+    expect(lookup.score).to eq('B')
+  end
+
+  it 'confirma que o conceito da etapa foi apagado' do
+    allow(api).to receive(:fetch_by_discipline).and_return([
+      { 'stage' => 1, 'score' => '' },
+      { 'stage' => 2, 'score' => 'A' }
+    ])
+
+    lookup = fetcher.concept_lookup_from_enrollments([enrollment], '30', 1)
+
+    expect(lookup).to be_absent
+  end
+
   it 'returns nil when the list has no record for the requested stage' do
     allow(api).to receive(:fetch).and_return(
       'data' => [{ 'stage' => 3, 'score' => '6.0' }]

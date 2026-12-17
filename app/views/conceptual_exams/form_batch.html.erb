@@ -54,7 +54,8 @@
           </thead>
           <tbody>
             <% @students.each do |student| %>
-              <tr data-student-id="<%= student.id %>">
+              <% inactive_student = Array(@inactive_student_ids).include?(student.id) %>
+              <tr data-student-id="<%= student.id %>" class="<%= 'conceptual-inactive-student' if inactive_student %>">
                 <td class="batch-student-col" title="<%= student.name %>">
                   <div class="batch-student-cell">
                     <span class="batch-student-name"><%= student.name %></span>
@@ -71,6 +72,9 @@
                       <i class="fa fa-files-o"></i>
                     </button>
                   </div>
+                  <% if inactive_student %>
+                    <span class="conceptual-inactive-status"><%= t('.inactive_student') %></span>
+                  <% end %>
                 </td>
                 <% discipline_ids_for_student = @disciplines_by_student[student.id] || [] %>
                 <% exempted_ids = @exempted_by_student[student.id] || [] %>
@@ -80,9 +84,14 @@
 
                 <% @disciplines.each do |discipline| %>
                   <td class="concept-cell">
+                    <% remote_label = (@remote_concepts || {})[[student.id, discipline.id]] %>
                     <% if discipline_ids_for_student.include?(discipline.id) %>
                       <% if exempted_ids.include?(discipline.id) %>
                         <span class="text-muted"><%= t('.exempted') %></span>
+                      <% elsif remote_label.present? && existing_values[discipline.id]&.value.blank? %>
+                        <span class="conceptual-remote-concept" title="<%= t('.remote_concept_title') %>">
+                          <%= remote_label %>
+                        </span>
                       <% else %>
                         <% existing_value = concept_selected_option(@classroom, student, existing_values[discipline.id]&.value) %>
                         <%= select_tag "conceptual_exam_batch[students][#{student.id}][#{discipline.id}]",
@@ -112,6 +121,11 @@
       <p class="conceptual-exam-batch-legend conceptual-exam-student-legend">
         <%= t('.exempted_legend') %>
       </p>
+      <% if Array(@inactive_student_ids).any? %>
+        <p class="conceptual-exam-batch-legend conceptual-exam-student-legend">
+          <%= t('.inactive_students_legend') %>
+        </p>
+      <% end %>
     </fieldset>
 
     <footer>

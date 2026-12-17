@@ -166,11 +166,41 @@ class ConceptualExamReport < BaseReport
   end
 
   def values_by_discipline_for(student)
+    values = {}
     conceptual_exam = @conceptual_exams_by_student[student.id]
-    return {} unless conceptual_exam
+    values = conceptual_exam.conceptual_exam_values.index_by(&:discipline_id) if conceptual_exam
 
-    conceptual_exam.conceptual_exam_values.index_by(&:discipline_id)
+    remote_values_for(student).each do |discipline_id, raw|
+      current = values[discipline_id]
+      next if current && (current.value.present? || current.try(:exempted_discipline).to_s == 'true')
+
+      values[discipline_id] = RemoteConcept.new(raw)
+    end
+    values
   end
+
+  def remote_values_for(student)
+    @remote_values_by_student ||= load_remote_values
+    @remote_values_by_student[student.id] || {}
+  end
+
+  def load_remote_values
+    return {} if @students.blank?
+
+    StudentStepConcept.where(
+      classroom_id: @classroom.id,
+      student_id: @students.map(&:id),
+      step_number: @step.step_number,
+      year: @classroom.year,
+      source: StudentStepConcept::SOURCE_IEDUCAR
+    ).each_with_object(Hash.new { |hash, key| hash[key] = {} }) do |record, hash|
+      hash[record.student_id][record.discipline_id] = record.value
+    end
+  rescue StandardError
+    {}
+  end
+
+  RemoteConcept = Struct.new(:value)
 
   def footer
     page_footer(draw_datetime: true)
@@ -193,6 +223,6 @@ class ConceptualExamReport < BaseReport
     return '-' if value.blank?
 
     exam_rule = ExamRuleFetcher.fetch(classroom, student)
-    ConceptValueMatcher.display(exam_rule&.conceptual_rounding_table, value).presence || '-'
+    ConceptValueMatcher.display(exam_rule&.conceptual_rounding_table, value).presence || value.to_s
   end
 end

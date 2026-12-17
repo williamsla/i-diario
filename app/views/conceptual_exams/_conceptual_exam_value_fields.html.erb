@@ -1,3 +1,5 @@
+<% remote_label = remote_conceptual_concept_label(f.object.discipline_id) %>
+<% remote_only = remote_label.present? && f.object.value.blank? && f.object.exempted_discipline.to_s != 'true' %>
 <% record_class = (f.object.new_record? ? 'dynamic' : 'existing') %>
 <% record_style = (f.object.marked_for_destruction? || f.object.marked_as_invisible? ? 'display: none;' : '') %>
 
@@ -6,7 +8,7 @@
     <%= f.hidden_field :id %>
     <%= f.hidden_field :discipline_id %>
     <%= f.hidden_field :exempted_discipline %>
-    <%= f.hidden_field :_destroy %>
+    <%= f.hidden_field :_destroy, value: (remote_only && f.object.new_record?) %>
     <span class='<%= conceptual_exam_value_student_name_class(f.object) %>'>
       <%= conceptual_exam_value_student_name(f.object) %>
     </span>
@@ -15,7 +17,11 @@
     <td class="old_step_column"><%= step[:values]["#{f.object.discipline_id}"] || '-' %></td>
   <% end %>
   <td>
-    <% if @conceptual_exam.student.present? %>
+    <% if remote_only %>
+      <span class="conceptual-remote-concept" title="<%= t('conceptual_exams.form_batch.remote_concept_title') %>">
+        <%= remote_label %>
+      </span>
+    <% elsif @conceptual_exam.student.present? %>
       <%= f.input :value, as: :select2,
             elements: f.object.decorator.data_for_select2,
             input_html: { value: f.object.decorator.selected_option_id },

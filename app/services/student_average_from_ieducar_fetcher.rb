@@ -66,6 +66,15 @@ class StudentAverageFromIeducarFetcher
   end
 
   def lookup_from_enrollments(enrollments, discipline_api_code, step_number)
+    collect_lookup(enrollments, discipline_api_code, step_number, :score)
+  end
+
+  # Conceito vem no mesmo campo nota/score, em texto. Não converte para número.
+  def concept_lookup_from_enrollments(enrollments, discipline_api_code, step_number)
+    collect_lookup(enrollments, discipline_api_code, step_number, :concept)
+  end
+
+  def collect_lookup(enrollments, discipline_api_code, step_number, reader)
     return Lookup.unknown if discipline_api_code.blank? || step_number.blank?
 
     entries = Array(enrollments)
@@ -76,7 +85,8 @@ class StudentAverageFromIeducarFetcher
         student_enrollment,
         discipline_api_code,
         step_number,
-        school_class_id: school_class_id
+        school_class_id: school_class_id,
+        reader: reader
       )
       return Lookup.found(outcome.score) if outcome.score.present?
       return Lookup.unknown unless outcome.absent?
@@ -102,7 +112,7 @@ class StudentAverageFromIeducarFetcher
     ).score
   end
 
-  def enrollment_outcome(student_enrollment, discipline_api_code, step_number, school_class_id: nil)
+  def enrollment_outcome(student_enrollment, discipline_api_code, step_number, school_class_id: nil, reader: :score)
     return Lookup.unknown if student_enrollment.blank? || student_enrollment.api_code.blank?
 
     records = discipline_records(student_enrollment, discipline_api_code, school_class_id)
@@ -115,8 +125,9 @@ class StudentAverageFromIeducarFetcher
       records = result['data'].is_a?(Array) ? result['data'] : [result['data']]
     end
 
-    score = score_from(stage_record_for(records, step_number))
-    score.present? ? Lookup.found(score) : Lookup.absent
+    stage = stage_record_for(records, step_number)
+    value = reader == :concept ? concept_from(stage) : score_from(stage)
+    value.present? ? Lookup.found(value) : Lookup.absent
   rescue IeducarApi::Base::ApiError, StandardError => error
     logger.error "Erro ao buscar média da matrícula #{student_enrollment.api_code}: #{error.message}"
     Lookup.unknown
@@ -135,6 +146,15 @@ class StudentAverageFromIeducarFetcher
     }
     params[:school_class_id] = school_class_id if school_class_id.present?
     params
+  end
+
+  def concept_from(stage_data)
+    return nil unless stage_data.is_a?(Hash)
+
+    raw = stage_data['score']
+    return nil if raw.blank?
+
+    raw.to_s.strip
   end
 
   def score_from(stage_data)

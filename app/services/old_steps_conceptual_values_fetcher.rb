@@ -28,6 +28,22 @@ class OldStepsConceptualValuesFetcher
     conceptual_exam_values.ordered.each do |value|
       values["#{value.discipline_id}"] = rounding_table_value_of(value.value)
     end
+    append_remote_values(values, step)
+    values
+  end
+
+  def append_remote_values(values, step)
+    StudentStepConcept.where(
+      student_id: @student.id,
+      classroom_id: @classroom.id,
+      step_number: step.step_number,
+      year: @classroom.year,
+      source: StudentStepConcept::SOURCE_IEDUCAR
+    ).each do |record|
+      key = record.discipline_id.to_s
+      values[key] = rounding_table_value_of(record.value) if values[key].blank?
+    end
+  rescue StandardError
     values
   end
 

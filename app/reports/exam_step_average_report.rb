@@ -100,6 +100,7 @@ class ExamStepAverageReport < BaseReport
 
     students = {}
     conceptual_exams_by_student_and_step = load_conceptual_exams_by_student_and_step
+    prefetch_inactive_conceptual_concepts(conceptual_exams_by_student_and_step)
     step_recovery_scores = load_step_recovery_scores
     final_recovery_scores = load_final_recovery_scores
 
@@ -127,7 +128,7 @@ class ExamStepAverageReport < BaseReport
       @steps.each do |school_calendar_step|
         score = if uses_conceptual
                   conceptual_exam = conceptual_exams_by_student_and_step[[student.id, school_calendar_step.step_number]]
-                  fetch_conceptual_score_from_exam(student, conceptual_exam)
+                  fetch_conceptual_score_from_exam(student, conceptual_exam, school_calendar_step)
                 else
                   StudentAverageCalculator.new(student).calculate(classroom, discipline, school_calendar_step)
                 end
@@ -208,6 +209,7 @@ class ExamStepAverageReport < BaseReport
   # (média parcial + recuperação) / 2, quando a recuperação é maior que a média parcial.
   def data_table_semestral
     conceptual_exams_by_student_and_step = load_conceptual_exams_by_student_and_step
+    prefetch_inactive_conceptual_concepts(conceptual_exams_by_student_and_step)
     final_recovery_scores = load_final_recovery_scores
     groups = semestral_step_groups
     recovery_scores = semestral_recovery_scores(groups)
@@ -222,7 +224,7 @@ class ExamStepAverageReport < BaseReport
       @steps.each do |step|
         step_scores << if uses_conceptual
                          conceptual_exam = conceptual_exams_by_student_and_step[[student.id, step.step_number]]
-                         fetch_conceptual_score_from_exam(student, conceptual_exam)
+                         fetch_conceptual_score_from_exam(student, conceptual_exam, step)
                        else
                          StudentAverageCalculator.new(student).calculate(classroom, discipline, step)
                        end
@@ -906,18 +908,66 @@ class ExamStepAverageReport < BaseReport
                                                       .first
   end
 
-  def fetch_conceptual_score_from_exam(student, conceptual_exam)
-    return nil if conceptual_exam.blank?
+  def fetch_conceptual_score_from_exam(student, conceptual_exam, step = nil)
+    value_record = conceptual_exam&.conceptual_exam_values&.find { |v| v.discipline_id == discipline.id }
+    local = concept_display_name(student, value_record&.value)
+    return local if local.present?
+    return if step.blank?
 
-    value_record = conceptual_exam.conceptual_exam_values.find { |v| v.discipline_id == discipline.id }
-    concept_display_name(student, value_record&.value)
+    concept_display_name(student, stored_conceptual_value(student, step))
+  end
+
+  def prefetch_inactive_conceptual_concepts(exams_by_student_and_step)
+    @stored_conceptual_concepts = {}
+    return if discipline.blank?
+
+    students = @students_enrollments.map(&:student).uniq.select { |student|
+      student_uses_conceptual_evaluation?(student)
+    }
+    return if students.blank?
+
+    @steps.each do |step|
+      ConceptualExams::IeducarConcepts.new(classroom: classroom, step: step).ensure_for_report!(
+        students: students,
+        discipline_ids: [discipline.id],
+        local_value_for: lambda { |student, discipline_id|
+          exam = exams_by_student_and_step[[student.id, step.step_number]]
+          next if exam.blank?
+
+          exam.conceptual_exam_values.find { |value| value.discipline_id == discipline_id }&.value
+        }
+      )
+    end
+
+    StudentStepConcept.where(
+      classroom_id: classroom.id,
+      student_id: students.map(&:id),
+      discipline_id: discipline.id,
+      year: classroom.year,
+      source: StudentStepConcept::SOURCE_IEDUCAR
+    ).each do |record|
+      @stored_conceptual_concepts[[record.student_id, record.step_number]] = record.value
+    end
+  rescue StandardError => error
+    Rails.logger.error("Erro ao buscar conceito do i-Educar para o diário: #{error.message}")
+    @stored_conceptual_concepts ||= {}
+  end
+
+  def stored_conceptual_value(student, step)
+    values = @stored_conceptual_concepts || {}
+    raw = values[[student.id, step.step_number.to_i]]
+    return raw if raw.present?
+    return unless GeneralConfiguration.annual_conceptual_evaluation?
+
+    found = values.find { |(student_id, _step_number), value| student_id == student.id && value.present? }
+    found && found.last
   end
 
   def concept_display_name(student, value)
     return nil if value.blank?
 
     exam_rule = ExamRuleFetcher.fetch(classroom, student)
-    ConceptValueMatcher.display(exam_rule&.conceptual_rounding_table, value)
+    ConceptValueMatcher.display(exam_rule&.conceptual_rounding_table, value).presence || value.to_s
   end
 
   def student_slice_size(students)

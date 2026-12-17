@@ -115,6 +115,7 @@ class ConceptualExamsController < ApplicationController
     end
 
     mark_exempted_disciplines if @conceptual_exam.conceptual_exam_values.any?
+    assign_remote_conceptual_concepts
   end
 
   def create
@@ -300,6 +301,7 @@ class ConceptualExamsController < ApplicationController
     @disciplines = @disciplines.to_a.sort_by { |d| [d.knowledge_area&.sequence.to_i, d.knowledge_area&.description.to_s, d.sequence.to_i, d.description] }
 
     @exempted_by_student = batch_exempted_by_student(@student_enrollments, @step)
+    assign_batch_remote_concepts
 
     authorize ConceptualExam.new(classroom_id: @classroom.id, student_id: @students.first&.id)
     render :form_batch
@@ -453,6 +455,7 @@ class ConceptualExamsController < ApplicationController
     add_missing_disciplines
     mark_not_existing_disciplines_as_invisible
     mark_exempted_disciplines
+    assign_remote_conceptual_concepts
   end
 
   def resource_params
@@ -769,6 +772,73 @@ class ConceptualExamsController < ApplicationController
       next_student_index = 0 if next_student_index == @students.length
 
       @students[next_student_index]
+    end
+  end
+
+  def annual_conceptual_cutoff(classroom, step)
+    return unless GeneralConfiguration.annual_conceptual_evaluation?
+
+    steps = StepsFetcher.new(classroom).steps
+    (steps.last && steps.last.end_at) || step.end_at
+  end
+
+  def assign_batch_remote_concepts
+    @remote_concepts = {}
+    @inactive_student_ids = []
+    return if @students.blank? || @step.blank?
+
+    concepts = ConceptualExams::IeducarConcepts.new(
+      classroom: @classroom,
+      step: @step,
+      reference_date: @only_one_conceptual_avaliation ? @annual_period_end : nil
+    )
+    @inactive_student_ids = concepts.joined_after_ids(@students)
+    @remote_concepts = concepts.sync_launch!(students: @students) do |student|
+      exam = @existing_by_student[student.id]
+      local_values = {}
+      if exam.present?
+        exam.conceptual_exam_values.each do |value|
+          local_values[value.discipline_id] = value.value
+        end
+      end
+      {
+        discipline_ids: @disciplines_by_student[student.id] || [],
+        local_values: local_values,
+        exempted_ids: @exempted_by_student[student.id] || []
+      }
+    end
+  end
+
+  def assign_remote_conceptual_concepts
+    @remote_concepts = {}
+    @student_inactive_in_step = false
+    exam = @conceptual_exam
+    return if exam.blank? || exam.student.blank? || exam.classroom.blank? || exam.step.blank?
+
+    classroom = exam.classroom
+    student = exam.student
+    discipline_ids = Array(@disciplines).map(&:id)
+    discipline_ids = exam.conceptual_exam_values.map(&:discipline_id) if discipline_ids.blank?
+
+    current = ConceptualExams::IeducarConcepts.new(
+      classroom: classroom,
+      step: exam.step,
+      reference_date: annual_conceptual_cutoff(classroom, exam.step)
+    )
+    @student_inactive_in_step = current.joined_after_step?(student)
+    @remote_concepts = current.sync_student(
+      student: student,
+      discipline_ids: discipline_ids,
+      local_values: current.local_values(student)
+    )
+
+    StepsFetcher.new(classroom).old_steps(exam.step.step_number).each do |old_step|
+      old = ConceptualExams::IeducarConcepts.new(classroom: classroom, step: old_step)
+      old.sync_student(
+        student: student,
+        discipline_ids: discipline_ids,
+        local_values: old.local_values(student)
+      )
     end
   end
 

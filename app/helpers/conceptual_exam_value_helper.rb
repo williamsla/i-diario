@@ -34,6 +34,12 @@ module ConceptualExamValueHelper
     ConceptValueMatcher.option_id(exam_rule&.conceptual_rounding_table, value)
   end
 
+  def remote_conceptual_concept_label(discipline_id)
+    return if @remote_concepts.blank?
+
+    @remote_concepts[discipline_id] || @remote_concepts[discipline_id.to_i] || @remote_concepts[discipline_id.to_s]
+  end
+
   def concept_legend_items_for_classroom(classroom, students)
     student = Array(students).find(&:present?)
     return [] if classroom.blank? || student.blank?

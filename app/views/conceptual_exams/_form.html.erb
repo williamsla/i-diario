@@ -77,11 +77,22 @@
     </table>
   </fieldset>
 
+  <% if @student_inactive_in_step %>
+    <p class="conceptual-exam-student-legend"><%= t('conceptual_exams.form_batch.inactive_students_legend') %></p>
+  <% end %>
+
+  <% can_save_concept = @conceptual_exam.conceptual_exam_values.any? { |value|
+       exempted = value.exempted_discipline.to_s == 'true'
+       remote = value.value.blank? && remote_conceptual_concept_label(value.discipline_id).present?
+       !exempted && !remote
+     } %>
   <footer>
     <%= link_to t('views.form.back'), conceptual_exams_path, class: 'btn btn-default' %>
     <%= link_to t('views.form.history'), history_conceptual_exam_path(@conceptual_exam),
                 class: 'btn btn-info' if @conceptual_exam.persisted? %>
-    <%= f.submit t('views.form.save'), id: 'btn-save', class: 'btn btn-primary', data: { disable_with: 'Salvando...'} %>
-    <%= f.submit t('.save_and_go_to_the_next'), id: 'btn-save-and-next', class: 'btn btn-primary', data: { disable_with: 'Salvando...'} %>
+    <% if can_save_concept || !@student_inactive_in_step %>
+      <%= f.submit t('views.form.save'), id: 'btn-save', class: 'btn btn-primary', data: { disable_with: 'Salvando...'} %>
+      <%= f.submit t('.save_and_go_to_the_next'), id: 'btn-save-and-next', class: 'btn btn-primary', data: { disable_with: 'Salvando...'} %>
+    <% end %>
   </footer>
 <% end %>

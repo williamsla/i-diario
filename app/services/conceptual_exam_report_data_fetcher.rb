@@ -13,7 +13,25 @@ class ConceptualExamReportDataFetcher
     @students = fetch_students
     @disciplines = fetch_disciplines
     @conceptual_exams_by_student = fetch_conceptual_exams
+    fill_remote_concepts
     self
+  end
+
+  def fill_remote_concepts
+    return if students.blank? || step.blank? || disciplines.blank?
+
+    ConceptualExams::IeducarConcepts.new(classroom: classroom, step: step).ensure_for_report!(
+      students: students,
+      discipline_ids: disciplines.map(&:id),
+      local_value_for: method(:local_concept_value)
+    )
+  end
+
+  def local_concept_value(student, discipline_id)
+    exam = conceptual_exams_by_student[student.id]
+    return if exam.blank?
+
+    exam.conceptual_exam_values.find { |value| value.discipline_id == discipline_id }&.value
   end
 
   def reportable?

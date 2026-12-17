@@ -33,6 +33,18 @@ module AvaliationBatchGrades
       end
     end
 
+    def concept_lookup_for_student(student:, classroom_enrollment_ids:, year:, discipline_api_code:, step_number:, classroom_code: nil)
+      return StudentAverageFromIeducarFetcher::Lookup.unknown if score_fetcher.blank?
+      return StudentAverageFromIeducarFetcher::Lookup.unknown if student.blank? || discipline_api_code.blank? || step_number.blank?
+      return StudentAverageFromIeducarFetcher::Lookup.unknown unless score_fetcher.respond_to?(:concept_lookup_from_enrollments)
+
+      score_fetcher.concept_lookup_from_enrollments(
+        enrollment_entries(student, classroom_enrollment_ids, year, classroom_code),
+        discipline_api_code,
+        step_number
+      )
+    end
+
     private
 
     def score_fetcher
