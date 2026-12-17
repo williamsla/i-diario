@@ -189,6 +189,30 @@ RSpec.describe ClassCouncilAverageCalculator, type: :service do
       expect(result).to eq(9.5)
     end
 
+    it 'mostra a média gravada do i-Educar mesmo quando o aluno já tem diário na turma' do
+      student = double(:student, id: 1)
+      classroom = double(:classroom, id: 2)
+      discipline = double(:discipline, id: 3)
+      step = double(:step, step_number: 1)
+      report_calculator = instance_double(StudentAverageCalculator)
+      calculator = described_class.new(
+        student: student,
+        classroom: classroom,
+        discipline: discipline,
+        step: step
+      )
+
+      allow(StudentAverageCalculator).to receive(:new).with(student).and_return(report_calculator)
+      expect(report_calculator).to receive(:calculate)
+        .with(classroom, discipline, step, ieducar_fallback: false)
+        .and_return(nil)
+      expect(report_calculator).not_to receive(:calculate).with(classroom, discipline, step)
+      allow(StudentStepAverage).to receive(:ieducar_average).and_return(6.5)
+      allow(calculator).to receive(:diary_in_classroom?).and_return(true)
+
+      expect(calculator.calculate).to eq(6.5)
+    end
+
     it 'keeps an empty step blank when the student already has a diary in the classroom' do
       student = double(:student, id: 1)
       classroom = double(:classroom, id: 2)

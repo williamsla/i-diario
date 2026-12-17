@@ -314,7 +314,7 @@ module AvaliationBatchGrades
       return if notes.any?(&:present?)
       return if discipline.try(:api_code).blank? || step.try(:step_number).blank?
 
-      raw = ieducar_notes.for_student(
+      lookup = ieducar_notes.lookup_for_student(
         student: student,
         classroom_enrollment_ids: classroom_secs_for_student(student.id).map(&:student_enrollment_id),
         year: classroom_record.year,
@@ -322,13 +322,21 @@ module AvaliationBatchGrades
         step_number: step.step_number,
         classroom_code: classroom_api_code
       )
-      if raw.present?
+      if lookup.found?
         return StudentStepAverage.keep_ieducar!(
           student: student,
           classroom: classroom_record,
           discipline: discipline,
           step: step,
-          average: raw
+          average: lookup.score
+        )
+      end
+      if lookup.absent?
+        return StudentStepAverage.remove_ieducar!(
+          student: student,
+          classroom: classroom_record,
+          discipline: discipline,
+          step: step
         )
       end
 

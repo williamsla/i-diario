@@ -13,7 +13,7 @@
             input.readOnly = false;
             if (remote) input.value = '';
           } else if (remote) {
-            input.value = remote;
+            input.value = '-';
             input.readOnly = true;
             input.disabled = true;
           } else {
@@ -22,9 +22,6 @@
             input.value = '';
           }
         }
-        var average = row.querySelector('.batch-average-value');
-        var remoteAverage = average && average.getAttribute('data-remote-average');
-        if (remoteAverage) average.textContent = unlocked ? '—' : remoteAverage;
         var flag = row.querySelector('input.batch-unlock-flag');
         if (flag) flag.disabled = !unlocked;
         var unlockBtn = row.querySelector('.batch-unlock-notes');
@@ -242,9 +239,9 @@
     cursor: not-allowed;
   }
   .avaliation-batch-grades-table tr.batch-student-inactive-row .batch-note-input.batch-remote-note {
-    background-color: #eef4ea;
-    color: #333;
-    font-weight: 600;
+    background-color: #e8e8e8;
+    color: #666;
+    text-align: center;
     cursor: default;
   }
   .avaliation-batch-grades-table .batch-note-cell {
@@ -549,7 +546,7 @@
                 <% shown = if note.present?
                              number_with_precision(note, precision: decimal_places, separator: ',')
                            elsif remote_only
-                             remote_label
+                             '-'
                            else
                              ''
                            end %>
@@ -558,10 +555,10 @@
                         shown,
                         class: "form-control input-sm batch-note-input#{' batch-remote-note' if remote_only}",
                         data: {
-                          inputmask: "'digits': #{decimal_places}",
-                          remote_note: (remote_label if remote_only)
-                        },
-                        title: (t('avaliations.batch.remote_note_title') if remote_only),
+                          inputmask: (remote_only ? nil : "'digits': #{decimal_places}"),
+                          remote_note: ('-' if remote_only)
+                        }.compact,
+                        title: (t('avaliations.batch.remote_instrument_title') if remote_only),
                         autocomplete: 'off',
                         readonly: !inputs_editable || remote_only,
                         disabled: remote_only %>

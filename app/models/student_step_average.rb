@@ -31,6 +31,19 @@ class StudentStepAverage < ApplicationRecord
     record.average.to_f
   end
 
+  def self.remove_ieducar!(student:, classroom:, discipline:, step:)
+    classroom = resolve_classroom(classroom)
+    find_by(
+      student_id: student.id,
+      classroom_id: classroom.id,
+      discipline_id: resolve_id(discipline),
+      step_number: step.step_number.to_i,
+      year: classroom.year.to_i,
+      source: SOURCE_IEDUCAR
+    )&.destroy
+    nil
+  end
+
   def self.ieducar_average(student:, classroom:, discipline:, step:)
     classroom = resolve_classroom(classroom)
     find_by(

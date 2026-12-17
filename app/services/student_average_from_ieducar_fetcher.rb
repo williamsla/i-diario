@@ -1,4 +1,35 @@
 class StudentAverageFromIeducarFetcher
+  # found: a etapa tem nota. absent: a consulta confirmou que não há nota.
+  # unknown: a API falhou e não dá para apagar a média já gravada.
+  class Lookup
+    def self.found(score)
+      new(score, :found)
+    end
+
+    def self.absent
+      new(nil, :absent)
+    end
+
+    def self.unknown
+      new(nil, :unknown)
+    end
+
+    attr_reader :score, :status
+
+    def initialize(score, status)
+      @score = score
+      @status = status
+    end
+
+    def found?
+      status == :found
+    end
+
+    def absent?
+      status == :absent
+    end
+  end
+
   def initialize(ieducar_api_configuration)
     @ieducar_api_configuration = ieducar_api_configuration
   end
@@ -31,45 +62,64 @@ class StudentAverageFromIeducarFetcher
   # Cada item é a matrícula ou o par [matrícula, código da turma no i-Educar].
   # A turma entra na consulta para a matrícula sem enturmação ativa ainda devolver a nota.
   def fetch_from_enrollments(enrollments, discipline_api_code, step_number)
-    return nil if discipline_api_code.blank? || step_number.blank?
+    lookup_from_enrollments(enrollments, discipline_api_code, step_number).score
+  end
 
-    Array(enrollments).each do |student_enrollment, school_class_id|
-      score = score_for_enrollment(
+  def lookup_from_enrollments(enrollments, discipline_api_code, step_number)
+    return Lookup.unknown if discipline_api_code.blank? || step_number.blank?
+
+    entries = Array(enrollments)
+    return Lookup.unknown if entries.empty?
+
+    entries.each do |student_enrollment, school_class_id|
+      outcome = enrollment_outcome(
         student_enrollment,
         discipline_api_code,
         step_number,
         school_class_id: school_class_id
       )
-      return score if score.present?
+      return Lookup.found(outcome.score) if outcome.score.present?
+      return Lookup.unknown unless outcome.absent?
     end
 
-    nil
+    Lookup.absent
   rescue IeducarApi::Base::ApiError => error
     log_fetch_error(error)
-    nil
+    Lookup.unknown
   rescue StandardError => error
     log_fetch_error(error, unexpected: true)
-    nil
+    Lookup.unknown
   end
 
   private
 
   def score_for_enrollment(student_enrollment, discipline_api_code, step_number, school_class_id: nil)
-    return nil if student_enrollment.blank? || student_enrollment.api_code.blank?
+    enrollment_outcome(
+      student_enrollment,
+      discipline_api_code,
+      step_number,
+      school_class_id: school_class_id
+    ).score
+  end
+
+  def enrollment_outcome(student_enrollment, discipline_api_code, step_number, school_class_id: nil)
+    return Lookup.unknown if student_enrollment.blank? || student_enrollment.api_code.blank?
 
     records = discipline_records(student_enrollment, discipline_api_code, school_class_id)
     if records.nil?
       result = api.fetch(score_params(student_enrollment, discipline_api_code, school_class_id).merge(stage: step_number))
       logger.info "Result: #{result.inspect}"
-      return nil unless result.is_a?(Hash) && result['data'].present?
+      return Lookup.unknown unless result.is_a?(Hash)
+      return Lookup.absent if result['data'].blank?
 
       records = result['data'].is_a?(Array) ? result['data'] : [result['data']]
     end
 
-    score_from(stage_record_for(records, step_number))
+    score = score_from(stage_record_for(records, step_number))
+    score.present? ? Lookup.found(score) : Lookup.absent
   rescue IeducarApi::Base::ApiError, StandardError => error
     logger.error "Erro ao buscar média da matrícula #{student_enrollment.api_code}: #{error.message}"
-    nil
+    Lookup.unknown
   end
 
   def discipline_records(student_enrollment, discipline_api_code, school_class_id = nil)

@@ -82,6 +82,27 @@ RSpec.describe StudentAverageFromIeducarFetcher, type: :service do
     expect(fetcher.fetch_from_enrollments([first, second], '30', 1)).to eq(6.0)
   end
 
+  it 'confirma que a etapa ficou sem nota quando a consulta traz as outras etapas' do
+    enrollment = double(:enrollment, api_code: '99')
+    allow(api).to receive(:fetch_by_discipline).and_return([{ 'stage' => 2, 'score' => '8.0' }])
+
+    lookup = fetcher.lookup_from_enrollments([enrollment], '30', 1)
+
+    expect(lookup).to be_absent
+    expect(lookup.score).to be_nil
+  end
+
+  it 'não confirma a ausência quando a consulta falha' do
+    enrollment = double(:enrollment, api_code: '99')
+    allow(api).to receive(:fetch_by_discipline).and_return(nil)
+    allow(api).to receive(:fetch).and_raise(IeducarApi::Base::ApiError, 'falha na API')
+
+    lookup = fetcher.lookup_from_enrollments([enrollment], '30', 1)
+
+    expect(lookup).not_to be_absent
+    expect(lookup).not_to be_found
+  end
+
   it 'returns nil when the list has no record for the requested stage' do
     allow(api).to receive(:fetch).and_return(
       'data' => [{ 'stage' => 3, 'score' => '6.0' }]

@@ -14,6 +14,10 @@ class ClassCouncilAverageCalculator
   def calculate(allow_remote: true, fill_blank_from_ieducar: false)
     average = local_average
     return average unless average.nil?
+
+    stored = stored_step_average
+    return stored unless stored.nil?
+
     return remote_average if fill_blank_from_ieducar
     return unless allow_remote
     return if diary_in_classroom?
@@ -36,6 +40,18 @@ class ClassCouncilAverageCalculator
   end
 
   private
+
+  # Média da etapa gravada a partir do i-Educar, para quem não tem nota local.
+  def stored_step_average
+    StudentStepAverage.ieducar_average(
+      student: @student,
+      classroom: @classroom,
+      discipline: @discipline,
+      step: @step
+    )
+  rescue StandardError
+    nil
+  end
 
   def local_average
     StudentAverageCalculator.new(@student).calculate(

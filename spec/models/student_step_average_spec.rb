@@ -29,6 +29,32 @@ RSpec.describe StudentStepAverage, type: :model do
     expect(DailyNoteStudent.where(student: student)).to be_empty
   end
 
+  it 'remove a média quando o i-Educar não tem mais a nota da etapa' do
+    described_class.keep_ieducar!(
+      student: student,
+      classroom: classroom,
+      discipline: discipline,
+      step: step,
+      average: 7.5
+    )
+
+    described_class.remove_ieducar!(
+      student: student,
+      classroom: classroom,
+      discipline: discipline,
+      step: step
+    )
+
+    expect(
+      described_class.ieducar_average(
+        student: student,
+        classroom: classroom,
+        discipline: discipline,
+        step: step
+      )
+    ).to be_nil
+  end
+
   it 'atualiza a média já gravada da mesma etapa' do
     described_class.keep_ieducar!(
       student: student,
