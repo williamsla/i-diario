@@ -20,7 +20,9 @@ class ClassCouncilAverageCalculator
 
     return remote_average if fill_blank_from_ieducar
     return unless allow_remote
-    return if diary_in_classroom?
+    # Diário nesta turma não bloqueia etapa que o aluno não cursou aqui.
+    # A média dessa etapa está no i-Educar.
+    return if diary_in_classroom? && enrolled_in_step?
 
     remote_average
   end
@@ -76,8 +78,19 @@ class ClassCouncilAverageCalculator
     extra
   end
 
+  def enrolled_in_step?
+    return true unless @step.respond_to?(:start_at) && @step.respond_to?(:end_at)
+
+    StudentEnrollmentClassroom.overlaps_classroom_period?(
+      student_id: @student.id,
+      classroom_id: @classroom.id,
+      start_at: @step.start_at,
+      end_at: @step.end_at
+    )
+  end
+
   # Aluno que já tem diário nesta turma não recebe nota de outra origem
-  # numa etapa que o professor deixou sem avaliação.
+  # numa etapa que ele cursou aqui e o professor deixou sem avaliação.
   def diary_in_classroom?
     student_id = @student.id
     classroom_id = @classroom.id

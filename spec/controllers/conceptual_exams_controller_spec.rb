@@ -186,6 +186,38 @@ RSpec.describe ConceptualExamsController, type: :controller do
       expect(other_value.reload.value.to_d).to eq(8.to_d)
       expect(other_value.updated_at.to_i).to eq(other_updated_at.to_i)
     end
+
+    it 'grava o conceito quando o aluno já tem avaliação sem nenhuma disciplina' do
+      exam = ConceptualExam.new(
+        classroom: classroom,
+        student: student,
+        recorded_at: step.start_at,
+        step_number: step.step_number,
+        unity_id: unity.id
+      )
+      exam.save!(validate: false)
+
+      post :create_batch, params: {
+        locale: 'pt-BR',
+        conceptual_exam_batch: {
+          unity_id: unity.id,
+          classroom_id: classroom.id,
+          step_id: step.id,
+          recorded_at: step.end_at,
+          students: {
+            student.id.to_s => {
+              teacher_discipline.id.to_s => '7'
+            }
+          }
+        }
+      }
+
+      saved = ConceptualExamValue.find_by(conceptual_exam_id: exam.id, discipline_id: teacher_discipline.id)
+      expect(response).to be_redirect
+      expect(flash[:alert]).to be_blank
+      expect(saved).to be_present
+      expect(saved.value.to_d).to eq(7.to_d)
+    end
   end
 
   describe 'PATCH #update' do

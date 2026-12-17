@@ -385,13 +385,13 @@ class ConceptualExamsController < ApplicationController
         conceptual_exam.teacher_id = current_teacher_id
         conceptual_exam.current_user = current_user
 
-        # Exame existente: não carregar/autosave valores de outras disciplinas.
-        # Exame novo: monta só as disciplinas da professora para passar na validação.
-        if conceptual_exam.new_record?
-          build_batch_conceptual_exam_values(conceptual_exam, values_by_discipline, allowed_discipline_ids)
-        else
-          conceptual_exam.association(:conceptual_exam_values).reset
-        end
+        # Exame que já tem disciplinas: não carrega a associação, para não regravar
+        # conceito de outro professor. Exame novo, ou já salvo sem nenhuma disciplina,
+        # precisa das disciplinas desta professora em memória — senão a validação
+        # "pelo menos 1 disciplina" barra o aluno antes de gravar os conceitos.
+        prepare_batch_conceptual_exam_values(
+          conceptual_exam, values_by_discipline, allowed_discipline_ids
+        )
 
         authorize conceptual_exam
 
@@ -1184,6 +1184,25 @@ class ConceptualExamsController < ApplicationController
       return date
     end
     step.respond_to?(:first_school_calendar_date) ? step.first_school_calendar_date : date
+  end
+
+  def prepare_batch_conceptual_exam_values(conceptual_exam, values_by_discipline, allowed_discipline_ids)
+    if conceptual_exam.new_record?
+      build_batch_conceptual_exam_values(conceptual_exam, values_by_discipline, allowed_discipline_ids)
+      return
+    end
+
+    if ConceptualExamValue.where(conceptual_exam_id: conceptual_exam.id).exists?
+      conceptual_exam.association(:conceptual_exam_values).reset
+      return
+    end
+
+    association = conceptual_exam.association(:conceptual_exam_values)
+    # Sem disciplina gravada, a validação enxerga a coleção vazia e recusa o aluno.
+    # loaded! impede o Rails 5 de substituir, no save, os conceitos montados agora.
+    association.reset
+    association.loaded!
+    build_batch_conceptual_exam_values(conceptual_exam, values_by_discipline, allowed_discipline_ids)
   end
 
   def build_batch_conceptual_exam_values(conceptual_exam, values_by_discipline, allowed_discipline_ids)

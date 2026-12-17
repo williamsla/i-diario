@@ -174,6 +174,17 @@ class StudentAverageCalculator
     )
   end
 
+  def enrolled_in_step?(classroom, step)
+    return false unless step.respond_to?(:start_at) && step.respond_to?(:end_at)
+
+    StudentEnrollmentClassroom.overlaps_classroom_period?(
+      student_id: student.id,
+      classroom_id: classroom.id,
+      start_at: step.start_at,
+      end_at: step.end_at
+    )
+  end
+
   def stored_ieducar_average(classroom, discipline, step)
     StudentStepAverage.ieducar_average(
       student: student,
@@ -195,7 +206,15 @@ class StudentAverageCalculator
     cache_key = [:ieducar_student_average, student.id, classroom.id, discipline.id, step.step_number]
     ReportQueryCache.fetch(cache_key) do
       fetcher = StudentAverageFromIeducarFetcher.new(ieducar_api_configuration)
-      average = fetcher.fetch(student.id, classroom.id, discipline.id, step.step_number)
+      # Etapa cursada nesta turma usa só a matrícula daqui. Etapa anterior à
+      # chegada busca a matrícula do mesmo ano em que a nota foi lançada.
+      average = fetcher.fetch(
+        student.id,
+        classroom.id,
+        discipline.id,
+        step.step_number,
+        include_previous_enrollments: !enrolled_in_step?(classroom, step)
+      )
       if average.nil?
         nil
       else

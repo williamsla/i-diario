@@ -123,6 +123,37 @@ RSpec.describe StudentAverageFromIeducarFetcher, type: :service do
     expect(lookup).to be_absent
   end
 
+  it 'preenche a etapa vazia com a matrícula anterior do mesmo ano' do
+    current = double(:enrollment, api_code: '99', id: 1)
+    previous = double(:enrollment, api_code: '88', id: 2)
+    classroom = double(:classroom, api_code: '20', id: 2, year: 2026)
+    scope = double(:scope)
+    allow(Classroom).to receive(:find).with(2).and_return(classroom)
+    allow(StudentClassroomEnrollments).to receive(:for_student).with(1, 2).and_return([current])
+    allow(StudentEnrollment).to receive(:by_student).with(1).and_return(scope)
+    allow(scope).to receive(:by_year).with(2026).and_return(scope)
+    allow(scope).to receive(:where).and_return(scope)
+    allow(scope).to receive(:not).and_return(scope)
+    allow(scope).to receive(:distinct).and_return(scope)
+    allow(scope).to receive(:to_a).and_return([previous])
+    allow(api).to receive(:fetch_by_discipline) do |params|
+      if params[:registration_id] == '99'
+        [{ 'stage' => 2, 'score' => '8.0' }]
+      else
+        [{ 'stage' => 1, 'score' => '9.0' }]
+      end
+    end
+
+    expect(fetcher.fetch(1, 2, 3, 1, include_previous_enrollments: true)).to eq(9.0)
+  end
+
+  it 'não consulta a matrícula anterior quando o aluno cursou a etapa nesta turma' do
+    expect(StudentEnrollment).not_to receive(:by_student)
+    allow(api).to receive(:fetch).and_return('data' => { 'stage' => 1, 'score' => '7.0' })
+
+    expect(fetcher.fetch(1, 2, 3, 1)).to eq(7.0)
+  end
+
   it 'returns nil when the list has no record for the requested stage' do
     allow(api).to receive(:fetch).and_return(
       'data' => [{ 'stage' => 3, 'score' => '6.0' }]

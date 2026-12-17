@@ -43,6 +43,33 @@ class StudentEnrollmentClassroom < ActiveRecord::Base
 
   delegate :student_id, to: :student_enrollment, allow_nil: true
 
+  # Enturmação desta turma que cruza o período. Saída em branco significa que
+  # o aluno ainda está na turma.
+  def self.overlaps_classroom_period?(student_id:, classroom_id:, start_at:, end_at:)
+    return false if student_id.blank? || classroom_id.blank? || start_at.blank? || end_at.blank?
+
+    period_start = start_at.to_date
+    period_end = end_at.to_date
+    by_classroom(classroom_id).by_student(student_id).any? do |link|
+      joined = coerce_date(link.joined_at)
+      next false if joined.blank? || joined > period_end
+
+      left = coerce_date(link.left_at)
+      next false if left.present? && left == joined
+
+      left.blank? || left >= period_start
+    end
+  end
+
+  def self.coerce_date(value)
+    return if value.blank?
+
+    value.to_date
+  rescue ArgumentError, TypeError
+    nil
+  end
+  private_class_method :coerce_date
+
   def self.by_opinion_type_query(opinion_type, classrooms)
     return where(nil) unless opinion_type.present? && classrooms.present?
 

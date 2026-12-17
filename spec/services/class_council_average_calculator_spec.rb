@@ -213,6 +213,31 @@ RSpec.describe ClassCouncilAverageCalculator, type: :service do
       expect(calculator.calculate).to eq(6.5)
     end
 
+    it 'busca o i-Educar na etapa em que o aluno não estava enturmado' do
+      student = double(:student, id: 1)
+      classroom = double(:classroom, id: 2)
+      discipline = double(:discipline)
+      step = double(:step, start_at: Date.new(2026, 2, 1), end_at: Date.new(2026, 4, 30))
+      report_calculator = instance_double(StudentAverageCalculator)
+      calculator = described_class.new(
+        student: student,
+        classroom: classroom,
+        discipline: discipline,
+        step: step
+      )
+
+      allow(StudentAverageCalculator).to receive(:new).with(student).and_return(report_calculator)
+      allow(StudentStepAverage).to receive(:ieducar_average).and_return(nil)
+      allow(StudentEnrollmentClassroom).to receive(:overlaps_classroom_period?).and_return(false)
+      expect(report_calculator).to receive(:calculate)
+        .with(classroom, discipline, step, ieducar_fallback: false)
+        .and_return(nil)
+      expect(report_calculator).to receive(:calculate).with(classroom, discipline, step).and_return(8.0)
+      allow(calculator).to receive(:diary_in_classroom?).and_return(true)
+
+      expect(calculator.calculate).to eq(8.0)
+    end
+
     it 'keeps an empty step blank when the student already has a diary in the classroom' do
       student = double(:student, id: 1)
       classroom = double(:classroom, id: 2)

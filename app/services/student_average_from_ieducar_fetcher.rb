@@ -34,7 +34,7 @@ class StudentAverageFromIeducarFetcher
     @ieducar_api_configuration = ieducar_api_configuration
   end
 
-  def fetch(student_id, classroom_id, discipline_id, step_number)
+  def fetch(student_id, classroom_id, discipline_id, step_number, include_previous_enrollments: false)
     return nil unless @ieducar_api_configuration.present?
 
     student = Student.find(student_id)
@@ -43,9 +43,10 @@ class StudentAverageFromIeducarFetcher
 
     return nil if student.api_code.blank? || classroom.api_code.blank? || discipline.api_code.blank?
 
-    # Da matrícula mais recente para a primeira. A nota vazia na última
-    # matrícula é preenchida pela matrícula anterior do mesmo aluno.
-    StudentClassroomEnrollments.for_student(student_id, classroom_id).reverse_each do |student_enrollment|
+    # Da matrícula desta turma, a mais recente primeiro. Sem nota nela, e só
+    # quando o aluno não cursou a etapa aqui, a matrícula anterior do mesmo
+    # ano preenche o bimestre (outra escola do município ou nota lançada lá).
+    enrollments_for_average(student, classroom, include_previous_enrollments).each do |student_enrollment|
       score = score_for_enrollment(student_enrollment, discipline.api_code, step_number)
       return score if score.present?
     end
@@ -102,6 +103,22 @@ class StudentAverageFromIeducarFetcher
   end
 
   private
+
+  def enrollments_for_average(student, classroom, include_previous_enrollments)
+    current = StudentClassroomEnrollments.for_student(student.id, classroom.id).reverse
+    return current unless include_previous_enrollments
+
+    current + other_enrollments_in_year(student, classroom, current.map(&:id))
+  end
+
+  def other_enrollments_in_year(student, classroom, except_ids)
+    year = classroom.year if classroom.respond_to?(:year)
+    return [] if year.blank?
+
+    scope = StudentEnrollment.by_student(student.id).by_year(year)
+    scope = scope.where.not(student_enrollments: { id: except_ids }) if except_ids.present?
+    scope.distinct.to_a.sort_by { |enrollment| -enrollment.id.to_i }
+  end
 
   def score_for_enrollment(student_enrollment, discipline_api_code, step_number, school_class_id: nil)
     enrollment_outcome(
