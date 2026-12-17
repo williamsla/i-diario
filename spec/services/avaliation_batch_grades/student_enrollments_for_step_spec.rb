@@ -168,6 +168,13 @@ RSpec.describe AvaliationBatchGrades::StudentEnrollmentsForStep, type: :service 
       end
 
       it 'considera só a enturmação ativa e não mostra a saída da duplicata' do
+        create_enrollment_in(
+          new_classrooms_grade,
+          duplicate_enrollment,
+          joined_at: left_at.to_s,
+          left_at: ''
+        )
+
         steps.each do |step|
           probe = step_probe(step)
 

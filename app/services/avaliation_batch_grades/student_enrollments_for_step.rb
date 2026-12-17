@@ -113,6 +113,7 @@ module AvaliationBatchGrades
         linked = StudentEnrollmentClassroom
           .by_classroom(classroom_id)
           .joins(student_enrollment: :student)
+          .merge(StudentEnrollment.kept)
           .by_discipline(discipline_id)
           .includes(:classrooms_grade, student_enrollment: :student)
           .to_a
@@ -136,14 +137,19 @@ module AvaliationBatchGrades
     # Se o aluno tem enturmação ativa nesta turma, ela é a única considerada.
     def prefer_current_classroom_links(secs)
       secs.group_by { |sec| sec.student_enrollment.try(:student_id) }.flat_map do |_student_id, student_secs|
-        active_links = student_secs.select { |sec| enrollment_active?(sec) }
+        active_links = student_secs.select { |sec| enrollment_active?(sec) && enrollment_kept?(sec) }
         open_links = active_links.select { |sec| parse_date(sec.left_at).blank? }
         open_links.presence || active_links.presence || student_secs
       end
     end
 
     def enrollment_active?(sec)
-      sec.student_enrollment.try(:active).to_i == IeducarBooleanState::ACTIVE.to_i
+      sec.student_enrollment.try(:active).to_s == IeducarBooleanState::ACTIVE.to_s
+    end
+
+    def enrollment_kept?(sec)
+      enrollment = sec.student_enrollment
+      enrollment.present? && enrollment.discarded_at.blank?
     end
 
     def sibling_enrollment_classrooms
@@ -188,9 +194,14 @@ module AvaliationBatchGrades
       left >= start_date
     end
 
-    # Sem data de saída, a entrada numa turma seguinte encerra a turma de origem.
+    # Matrícula ativa sem data de saída permanece na turma.
+    # A enturmação duplicada de 26/02 não pode encerrar esse vínculo.
     def effective_left_at(sec)
-      parse_date(sec.left_at) || inferred_left_at(sec)
+      recorded = parse_date(sec.left_at)
+      return recorded if recorded.present?
+      return if enrollment_active?(sec) && enrollment_kept?(sec)
+
+      inferred_left_at(sec)
     end
 
     def inferred_left_at(sec)
@@ -200,6 +211,8 @@ module AvaliationBatchGrades
       sibling_enrollment_classrooms.map { |other|
         next if other.id == sec.id
         next if same_classroom?(other)
+        next unless other.student_enrollment_id == sec.student_enrollment_id
+        next unless enrollment_kept?(other)
 
         other_joined = parse_date(other.joined_at)
         other_joined if other_joined && other_joined > joined
