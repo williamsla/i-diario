@@ -125,8 +125,22 @@ module ExamPoster
       )
 
       students += Student.where(id: daily_note_students.map(&:student_id).uniq)
+      # Nota habilitada para quem chegou ou saiu fora da etapa fica ativa.
+      # O filtro pela data da avaliação não alcança esse aluno, mas a média deve ir ao i-Educar.
+      students += Student.where(id: student_ids_with_active_notes)
 
       students.flatten.uniq
+    end
+
+    def student_ids_with_active_notes
+      DailyNoteStudent
+        .active
+        .where.not(note: nil)
+        .by_classroom_id(@classroom.id)
+        .by_discipline_id(@discipline.id)
+        .by_test_date_between(@step.start_at, @step.end_at)
+        .distinct
+        .pluck(:student_id)
     end
 
     def current_test_setting
