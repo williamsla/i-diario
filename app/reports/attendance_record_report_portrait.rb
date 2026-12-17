@@ -158,7 +158,7 @@ class AttendanceRecordReportPortrait < BaseReport
 
     frequencies_and_events = frequencies_and_events.sort_by do |obj|
       if daily_frequency?(obj)
-        [obj.frequency_date, obj.period.to_i, obj.class_number.to_i]
+        [obj.frequency_date, obj.period.to_i, obj.class_number.to_i, obj.attendance_column_rank]
       else
         [obj[:date], 0, 0]
       end
@@ -175,6 +175,7 @@ class AttendanceRecordReportPortrait < BaseReport
 
     sliced_frequencies_and_events.each_with_index do |frequencies_and_events_slice, index|
       class_numbers = []
+      header_styles = []
       days = []
       months = []
       students = {}
@@ -184,9 +185,11 @@ class AttendanceRecordReportPortrait < BaseReport
           daily_frequency = daily_frequency_or_event
           frequency_date = daily_frequency.frequency_date.to_date
 
-          class_numbers << daily_frequency.class_number.to_s
+          class_numbers << daily_frequency.attendance_column_label
           days << frequency_date.day.to_s
           months << frequency_date.month.to_s
+          header_styles << daily_frequency.attendance_column_style
+          append_second_launch_legend(daily_frequency)
           students_by_id = frequency_students_index[daily_frequency.id] || {}
           active_search_ids = active_searches_index[daily_frequency.frequency_date]
 
@@ -244,6 +247,7 @@ class AttendanceRecordReportPortrait < BaseReport
           self.legend += legend unless self.legend.include?(legend)
 
           class_numbers << ''
+          header_styles << nil
           days << school_calendar_event[:date].day.to_s
           months << school_calendar_event[:date].month.to_s
 
@@ -305,7 +309,7 @@ class AttendanceRecordReportPortrait < BaseReport
         take = 1 if take < 1
 
         students_slice = remaining_students.shift(take)
-        draw_frequency_grid(class_numbers, days, months, students_slice, aulas_dadas)
+        draw_frequency_grid(class_numbers, days, months, students_slice, aulas_dadas, header_styles)
         text_box(self.legend, size: 8, at: [0, 30 + bottom_offset], width: 585, height: 20)
         page_slice += 1
       end
@@ -348,7 +352,7 @@ class AttendanceRecordReportPortrait < BaseReport
     [count, 1].max
   end
 
-  def draw_frequency_grid(class_numbers, days, months, student_rows, aulas_dadas)
+  def draw_frequency_grid(class_numbers, days, months, student_rows, aulas_dadas, header_styles = [])
     position_frequency_grid
 
     width = bounds.width
@@ -393,14 +397,15 @@ class AttendanceRecordReportPortrait < BaseReport
     draw_text 'Faltas', size: 7, style: :bold, at: [x_abs + 4, header_mid_y]
     draw_text 'Freq.', size: 7, style: :bold, at: [x_freq + 2, header_mid_y] if @show_percentage_on_attendance
 
+    styles = Array(header_styles)
     pad.call(class_numbers).each_with_index do |value, index|
-      draw_centered_mark(value, x_att + (index * att_w), start_y - header_h, att_w)
+      draw_centered_mark(value, x_att + (index * att_w), start_y - header_h, att_w, styles[index])
     end
     pad.call(days).each_with_index do |value, index|
-      draw_centered_mark(value, x_att + (index * att_w), start_y - (2 * header_h), att_w)
+      draw_centered_mark(value, x_att + (index * att_w), start_y - (2 * header_h), att_w, styles[index])
     end
     pad.call(months).each_with_index do |value, index|
-      draw_centered_mark(value, x_att + (index * att_w), start_y - (3 * header_h), att_w)
+      draw_centered_mark(value, x_att + (index * att_w), start_y - (3 * header_h), att_w, styles[index])
     end
 
     student_rows.each_with_index do |row, index|
@@ -455,12 +460,21 @@ class AttendanceRecordReportPortrait < BaseReport
     move_cursor_to(grid_bottom)
   end
 
-  def draw_centered_mark(text, x, y_bottom, col_width)
+  def draw_centered_mark(text, x, y_bottom, col_width, style = nil)
     value = text.to_s
     return if value.empty?
 
     offset = value.length <= 1 ? (col_width / 2) - 2 : (col_width / 2) - 5
-    draw_text value, size: 7, at: [x + offset, y_bottom + 3]
+    options = { size: 7, at: [x + offset, y_bottom + 3] }
+    options[:style] = style if style
+    draw_text value, options
+  end
+
+  def append_second_launch_legend(daily_frequency)
+    return if daily_frequency.attendance_column_style.blank?
+
+    note = DailyFrequency.second_launch_legend
+    self.legend += ', ' + note unless self.legend.to_s.include?(note)
   end
 
   def content

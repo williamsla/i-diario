@@ -1,21 +1,28 @@
-<div class="optional-holiday-course-makeups">
-  <div class="optional-holiday-course-makeups__heading">
-    <strong><%= t('views.optional_holidays.form.course_makeups_legend') %></strong>
-    <span><%= t('views.optional_holidays.form.course_makeups_hint') %></span>
+<div class="oh-courses">
+  <div class="oh-courses__head">
+    <h4><%= t('views.optional_holidays.form.course_makeups_legend') %></h4>
+    <span class="oh-courses__badge"><%= t('views.optional_holidays.form.course_makeups_optional') %></span>
   </div>
+  <p class="oh-courses__hint"><%= t('views.optional_holidays.form.course_makeups_hint') %></p>
 
   <% if @course_makeup_fields.blank? %>
-    <p class="help-block"><%= t('views.optional_holidays.form.course_makeups_empty') %></p>
+    <p class="oh-courses__empty"><%= t('views.optional_holidays.form.course_makeups_empty') %></p>
   <% else %>
-    <% @course_makeup_fields.each do |field| %>
-      <% course = field[:course] %>
-      <div class="optional-holiday-course-makeups__item">
-        <%= hidden_field_tag "optional_holiday[course_makeups][#{course.id}][course_id]", course.id %>
-        <label><%= course.description %></label>
-        <%= render 'makeup_date_list',
-              field_name: "optional_holiday[course_makeups][#{course.id}][make_up_dates][]",
-              dates: field[:dates] %>
-      </div>
-    <% end %>
+    <div class="oh-courses__grid">
+      <% @course_makeup_fields.each do |field| %>
+        <% course = field[:course] %>
+        <% filled = Array(field[:dates]).any?(&:present?) %>
+        <div class="oh-courses__card<%= ' has-dates' if filled %>">
+          <%= hidden_field_tag "optional_holiday[course_makeups][#{course.id}][course_id]", course.id %>
+          <div class="oh-courses__name">
+            <span><%= course.description %></span>
+            <i class="fa fa-check oh-courses__check" aria-hidden="true"></i>
+          </div>
+          <%= render 'makeup_date_list',
+                field_name: "optional_holiday[course_makeups][#{course.id}][make_up_dates][]",
+                dates: field[:dates] %>
+        </div>
+      <% end %>
+    </div>
   <% end %>
 </div>

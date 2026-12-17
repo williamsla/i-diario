@@ -77,31 +77,36 @@
       </div>
     <% else %>
       <legend><%= optional_holiday_school_makeup_title(@optional_holiday) %></legend>
-      <div class="alert alert-info fade in">
-        <i class="fa-fw fa fa-info"></i>
-        <%= optional_holiday_school_makeup_hint(@optional_holiday) %>
-      </div>
-
-      <div class="row">
-        <div class="col col-sm-4">
-          <label><%= OptionalHoliday.human_attribute_name(:holiday_date) %></label>
-          <p><%= l(@optional_holiday.holiday_date) %></p>
+      <div class="oh-edit">
+        <div class="alert alert-info fade in oh-edit__notice">
+          <i class="fa-fw fa fa-info"></i>
+          <%= optional_holiday_school_makeup_hint(@optional_holiday) %>
         </div>
-        <div class="col col-sm-8">
-          <label><%= OptionalHoliday.human_attribute_name(:description) %></label>
-          <p><%= @optional_holiday.description %></p>
-        </div>
-      </div>
 
-      <div class="row">
-        <div class="col col-sm-12">
-          <label><%= OptionalHoliday.human_attribute_name(:make_up_date) %></label>
+        <div class="oh-edit__facts">
+          <div class="oh-edit__fact">
+            <span><%= OptionalHoliday.human_attribute_name(:holiday_date) %></span>
+            <strong><%= l(@optional_holiday.holiday_date) %></strong>
+          </div>
+          <div class="oh-edit__fact">
+            <span><%= OptionalHoliday.human_attribute_name(:description) %></span>
+            <strong><%= @optional_holiday.description %></strong>
+          </div>
+        </div>
+
+        <section class="oh-edit__general">
+          <h4>
+            <%= OptionalHoliday.human_attribute_name(:make_up_date) %>
+            <i class="fa fa-check oh-edit__general-check" aria-hidden="true"></i>
+          </h4>
+          <p><%= t('views.optional_holidays.form.general_makeups_hint') %></p>
           <%= render 'makeup_date_list',
                 field_name: 'optional_holiday[make_up_dates][]',
                 dates: optional_holiday_general_date_values(@optional_holiday) %>
-        </div>
+        </section>
+
+        <%= render 'course_makeups' %>
       </div>
-      <%= render 'course_makeups' %>
     <% end %>
   </fieldset>
 
@@ -141,22 +146,49 @@
         }
       }
 
+      function makeupList(box) {
+        return box.querySelector('.oh-dates__list') || box;
+      }
+
+      function syncMakeupBox(box) {
+        if (!box) return;
+
+        var rows = box.querySelectorAll('.js-makeup-date-row');
+        var any = false;
+        Array.prototype.forEach.call(rows, function (row) {
+          var input = row.querySelector('input');
+          var blank = !input || !String(input.value || '').trim();
+          row.classList.toggle('is-blank', blank);
+          row.classList.toggle('is-sole', rows.length === 1);
+          if (!blank) any = true;
+        });
+
+        var card = box.closest('.oh-courses__card');
+        if (card) card.classList.toggle('has-dates', any);
+
+        var general = box.closest('.oh-edit__general');
+        if (general) general.classList.toggle('has-dates', any);
+      }
+
       function bindMakeupDates(root) {
         root.addEventListener('click', function (event) {
           var addButton = event.target.closest('.js-add-makeup-date');
           if (addButton) {
             event.preventDefault();
             var box = addButton.closest('[data-makeup-dates]');
-            var row = box.querySelector('.js-makeup-date-row');
+            var list = makeupList(box);
+            var row = list.querySelector('.js-makeup-date-row');
             var clone = row.cloneNode(true);
             var input = clone.querySelector('input');
             input.value = '';
             input.classList.remove('hasDatepicker');
             input.removeAttribute('id');
-            box.insertBefore(clone, addButton);
+            list.appendChild(clone);
             if (window.jQuery && jQuery.fn.datepicker) {
               jQuery(input).datepicker();
             }
+            syncMakeupBox(box);
+            input.focus();
             return;
           }
 
@@ -165,13 +197,26 @@
 
           event.preventDefault();
           var dateRow = removeButton.closest('.js-makeup-date-row');
-          var container = dateRow.parentNode;
-          if (container.querySelectorAll('.js-makeup-date-row').length === 1) {
+          var box = dateRow.closest('[data-makeup-dates]');
+          var list = makeupList(box);
+          if (list.querySelectorAll('.js-makeup-date-row').length === 1) {
             dateRow.querySelector('input').value = '';
           } else {
-            container.removeChild(dateRow);
+            list.removeChild(dateRow);
           }
+          syncMakeupBox(box);
         });
+
+        function syncFromEvent(event) {
+          if (!event.target.closest) return;
+          var row = event.target.closest('.js-makeup-date-row');
+          if (!row) return;
+          syncMakeupBox(row.closest('[data-makeup-dates]'));
+        }
+
+        root.addEventListener('input', syncFromEvent);
+        root.addEventListener('change', syncFromEvent);
+        Array.prototype.forEach.call(root.querySelectorAll('[data-makeup-dates]'), syncMakeupBox);
       }
 
       if (document.readyState === 'loading') {

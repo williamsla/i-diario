@@ -26,6 +26,45 @@ class DailyFrequency < ApplicationRecord
   belongs_to :teacher, foreign_key: :owner_teacher_id
 
   has_enumeration_for :period, with: Periods, skip_validation: true
+  has_enumeration_for :entry_type, with: ContentRecordEntryTypes, skip_validation: true
+
+  def attendance_column_label
+    type = entry_type.to_s
+    if class_number.blank?
+      return 'R' if type == ContentRecordEntryTypes::MAKEUP
+      return 'E' if type == ContentRecordEntryTypes::EXTRA_ACTIVITY
+
+      return ''
+    end
+
+    class_number.to_s
+  end
+
+  def attendance_column_style
+    case entry_type.to_s
+    when ContentRecordEntryTypes::MAKEUP then :italic
+    when ContentRecordEntryTypes::EXTRA_ACTIVITY then :bold
+    end
+  end
+
+  def attendance_column_rank
+    case entry_type.to_s
+    when ContentRecordEntryTypes::MAKEUP then 1
+    when ContentRecordEntryTypes::EXTRA_ACTIVITY then 2
+    else 0
+    end
+  end
+
+  def attendance_entry_label
+    case entry_type.to_s
+    when ContentRecordEntryTypes::MAKEUP then 'reposição'
+    when ContentRecordEntryTypes::EXTRA_ACTIVITY then 'atividade extra'
+    end
+  end
+
+  def self.second_launch_legend
+    'itálico/R - Reposição, negrito/E - Atividade extra'
+  end
 
   has_many :students, lambda {
     joins(:student).order('students.name')

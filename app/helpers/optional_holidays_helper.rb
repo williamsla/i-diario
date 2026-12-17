@@ -143,6 +143,17 @@ module OptionalHolidaysHelper
     )
   end
 
+  def pending_date_labels(labels)
+    safe_join(Array(labels).map { |label| pending_date_label(label) }, ', ')
+  end
+
+  def pending_date_label(label)
+    text = label.to_s
+    return text unless text.include?(OptionalHoliday.makeup_label)
+
+    content_tag(:span, text, class: 'pending-date pending-date--makeup')
+  end
+
   def optional_holiday_makeup_label_tag(id: nil, style: nil)
     content_tag(
       :span,

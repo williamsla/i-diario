@@ -6,9 +6,25 @@
         row.setAttribute('data-unlocked', unlocked ? 'true' : 'false');
         var inputs = row.querySelectorAll('input.batch-note-input');
         for (var i = 0; i < inputs.length; i++) {
-          inputs[i].readOnly = !unlocked;
-          if (!unlocked) inputs[i].value = '';
+          var input = inputs[i];
+          var remote = input.getAttribute('data-remote-note');
+          if (unlocked) {
+            input.disabled = false;
+            input.readOnly = false;
+            if (remote) input.value = '';
+          } else if (remote) {
+            input.value = remote;
+            input.readOnly = true;
+            input.disabled = true;
+          } else {
+            input.readOnly = true;
+            input.disabled = false;
+            input.value = '';
+          }
         }
+        var average = row.querySelector('.batch-average-value');
+        var remoteAverage = average && average.getAttribute('data-remote-average');
+        if (remoteAverage) average.textContent = unlocked ? '—' : remoteAverage;
         var flag = row.querySelector('input.batch-unlock-flag');
         if (flag) flag.disabled = !unlocked;
         var unlockBtn = row.querySelector('.batch-unlock-notes');
@@ -224,6 +240,12 @@
   .avaliation-batch-grades-table tr.batch-student-inactive-row .batch-note-input[readonly] {
     background-color: #e8e8e8;
     cursor: not-allowed;
+  }
+  .avaliation-batch-grades-table tr.batch-student-inactive-row .batch-note-input.batch-remote-note {
+    background-color: #eef4ea;
+    color: #333;
+    font-weight: 600;
+    cursor: default;
   }
   .avaliation-batch-grades-table .batch-note-cell {
     width: 120px;
@@ -520,22 +542,44 @@
                   </div>
                 <% end %>
               </td>
+              <% remote_note = student[:remote_note] %>
+              <% remote_label = remote_note.present? ? number_with_precision(remote_note, precision: decimal_places, separator: ',') : nil %>
               <% student[:notes].each_with_index do |note, idx| %>
+                <% remote_only = note.blank? && remote_label.present? %>
+                <% shown = if note.present?
+                             number_with_precision(note, precision: decimal_places, separator: ',')
+                           elsif remote_only
+                             remote_label
+                           else
+                             ''
+                           end %>
                 <td class="batch-note-cell">
                   <%= text_field_tag "avaliation_batch[notes][#{student[:id]}][]",
-                        note.present? ? number_with_precision(note, precision: decimal_places, separator: ',') : '',
-                        class: 'form-control input-sm batch-note-input',
-                        data: { inputmask: "'digits': #{decimal_places}" },
+                        shown,
+                        class: "form-control input-sm batch-note-input#{' batch-remote-note' if remote_only}",
+                        data: {
+                          inputmask: "'digits': #{decimal_places}",
+                          remote_note: (remote_label if remote_only)
+                        },
+                        title: (t('avaliations.batch.remote_note_title') if remote_only),
                         autocomplete: 'off',
-                        readonly: !inputs_editable %>
+                        readonly: !inputs_editable || remote_only,
+                        disabled: remote_only %>
                 </td>
               <% end %>
               <td class="batch-average-cell">
                 <% if @batch[:weighted_sum_mode] %>
-                  <span class="batch-average-value"><%= student[:normalized_average].present? ? number_with_precision(student[:normalized_average], precision: 2, separator: ',') : '—' %></span>
+                  <% average_value = student[:normalized_average] %>
+                  <% average_precision = 2 %>
                 <% else %>
-                  <span class="batch-average-value"><%= student[:average].present? ? number_with_precision(student[:average], precision: decimal_places, separator: ',') : '—' %></span>
+                  <% average_value = student[:average] %>
+                  <% average_precision = decimal_places %>
                 <% end %>
+                <% shown_average = average_value.present? ? number_with_precision(average_value, precision: average_precision, separator: ',') : '—' %>
+                <span class="batch-average-value"
+                      <% if remote_label.present? %>title="<%= t('avaliations.batch.remote_note_title') %>" data-remote-average="<%= shown_average %>"<% end %>>
+                  <%= shown_average %>
+                </span>
               </td>
             </tr>
           <% end %>

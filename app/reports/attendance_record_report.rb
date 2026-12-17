@@ -137,7 +137,11 @@ class AttendanceRecordReport < BaseReport
     @daily_frequency_students = DailyFrequencyStudent.by_daily_frequency_id(@daily_frequencies.map(&:id)).to_a
 
     frequencies_and_events = frequencies_and_events.sort_by do |obj|
-      daily_frequency?(obj) ? obj.frequency_date : obj[:date]
+      if daily_frequency?(obj)
+        [obj.frequency_date, 0, obj.class_number.to_i, obj.attendance_column_rank, obj.period.to_i]
+      else
+        [obj[:date], 1, 0, 0, 0]
+      end
     end
 
     student_enrollment_ids ||= @enrollment_classrooms.map { |student_enrollment|
@@ -162,9 +166,10 @@ class AttendanceRecordReport < BaseReport
           daily_frequency = daily_frequency_or_event
           next unless frequency_in_period(daily_frequency) && is_school_day?(daily_frequency.frequency_date)
 
-          class_numbers << make_cell(content: daily_frequency.class_number.to_s, background_color: 'FFFFFF', align: :center)
-          days << make_cell(content: daily_frequency.frequency_date.day.to_s, background_color: 'FFFFFF', align: :center)
-          months << make_cell(content: daily_frequency.frequency_date.month.to_s, background_color: 'FFFFFF', align: :center)
+          class_numbers << frequency_header_cell(daily_frequency.attendance_column_label, daily_frequency)
+          days << frequency_header_cell(daily_frequency.frequency_date.day.to_s, daily_frequency)
+          months << frequency_header_cell(daily_frequency.frequency_date.month.to_s, daily_frequency)
+          append_second_launch_legend(daily_frequency)
 
           @enrollment_classrooms.each do |enrollment_classroom|
             student_enrollment = enrollment_classroom[:student_enrollment]
@@ -575,6 +580,20 @@ class AttendanceRecordReport < BaseReport
       @show_legend_remote = true
       'R'
     end
+  end
+
+  def frequency_header_cell(content, daily_frequency)
+    options = { content: content.to_s, background_color: 'FFFFFF', align: :center }
+    style = daily_frequency.attendance_column_style
+    options[:font_style] = style if style
+    make_cell(options)
+  end
+
+  def append_second_launch_legend(daily_frequency)
+    return if daily_frequency.attendance_column_style.blank?
+
+    note = DailyFrequency.second_launch_legend
+    self.legend += ', ' + note unless self.legend.to_s.include?(note)
   end
 
   def is_school_day?(date)

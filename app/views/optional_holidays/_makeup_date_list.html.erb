@@ -1,19 +1,26 @@
-<div class="optional-holiday-makeup-dates" data-makeup-dates>
+<% visible_dates = Array(dates).presence || [''] %>
+<% sole = visible_dates.length == 1 %>
+<div class="oh-dates" data-makeup-dates>
   <%= hidden_field_tag field_name, '', id: nil %>
-  <% visible_dates = Array(dates).presence || [''] %>
-  <% visible_dates.each_with_index do |date, index| %>
-    <div class="optional-holiday-makeup-dates__row js-makeup-date-row">
-      <%= text_field_tag field_name, date,
-            id: "makeup_date_#{index}_#{field_name.gsub(/\W/, '')}",
-            class: 'string datepicker form-control optional-holiday-course-makeups__date',
-            placeholder: 'dd/mm/aaaa',
-            autocomplete: 'off' %>
-      <button type="button" class="btn btn-danger btn-sm js-remove-makeup-date">
-        <%= t('views.optional_holidays.form.remove_make_up_date') %>
-      </button>
-    </div>
-  <% end %>
-  <button type="button" class="btn btn-success btn-sm js-add-makeup-date">
+  <div class="oh-dates__list">
+    <% visible_dates.each_with_index do |date, index| %>
+      <div class="oh-dates__row js-makeup-date-row<%= ' is-blank' if date.blank? %><%= ' is-sole' if sole %>">
+        <%= text_field_tag field_name, date,
+              id: "makeup_date_#{index}_#{field_name.gsub(/\W/, '')}",
+              class: 'string datepicker form-control oh-dates__input',
+              placeholder: 'dd/mm/aaaa',
+              autocomplete: 'off' %>
+        <button type="button"
+                class="oh-dates__remove js-remove-makeup-date"
+                title="<%= t('views.optional_holidays.form.remove_make_up_date') %>">
+          <i class="fa fa-times" aria-hidden="true"></i>
+          <span class="sr-only"><%= t('views.optional_holidays.form.remove_make_up_date') %></span>
+        </button>
+      </div>
+    <% end %>
+  </div>
+  <button type="button" class="oh-dates__add js-add-makeup-date">
+    <i class="fa fa-plus" aria-hidden="true"></i>
     <%= t('views.optional_holidays.form.add_make_up_date') %>
   </button>
 </div>

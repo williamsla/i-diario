@@ -5,16 +5,133 @@ $(function(){
   var $container = $('#teacher-pending-records-container');
   var steps = [];
   var makeupLabel = 'reposição';
+  var regularClassLabel = 'aula normal';
   var hasLessonsBoard = true;
 
   function formatPendingDates(dates) {
-    return _.map(dates, function (date) {
-      var safe = _.escape(date);
-      if (date && date.indexOf(makeupLabel) !== -1) {
-        return '<span class="pending-date pending-date--makeup">' + safe + '</span>';
+    if (!dates || dates.length === 0) {
+      return 'Nenhuma';
+    }
+
+    var items = _.map(dates, parsePendingLabel);
+    var classes = _.filter(items, function (item) { return item.kind === 'class'; });
+    var makeups = _.filter(items, function (item) { return item.kind === 'makeup'; });
+    var years = [];
+
+    _.each(items, function (item) {
+      if (item.year && years.indexOf(item.year) === -1) {
+        years.push(item.year);
       }
-      return safe;
-    }).join(', ');
+    });
+
+    var panelYear = years.length === 1 ? years[0] : null;
+    var html = '<div class="pending-dates">';
+
+    if (classes.length) {
+      html += renderPendingDateGroup('class', classes, panelYear);
+    }
+
+    if (makeups.length) {
+      html += renderPendingDateGroup('makeup', makeups, panelYear);
+    }
+
+    html += '</div>';
+    return html;
+  }
+
+  function parsePendingLabel(label) {
+    var text = String(label || '');
+    var groupMarker = ' (' + makeupLabel + ' de ';
+    var groupIndex = text.indexOf(groupMarker);
+
+    if (groupIndex !== -1 && text.charAt(text.length - 1) === ')') {
+      var groupedDates = text.slice(0, groupIndex);
+      return {
+        kind: 'makeup',
+        datesText: groupedDates,
+        reason: text.slice(groupIndex + groupMarker.length, -1),
+        year: firstPendingYear(groupedDates)
+      };
+    }
+
+    var regularSuffix = ' (' + regularClassLabel + ')';
+    if (text.slice(-regularSuffix.length) === regularSuffix) {
+      var regularDate = text.slice(0, -regularSuffix.length);
+      return { kind: 'class', datesText: regularDate, year: firstPendingYear(regularDate) };
+    }
+
+    var makeupSuffix = ' (' + makeupLabel + ')';
+    if (text.slice(-makeupSuffix.length) === makeupSuffix) {
+      var makeupDate = text.slice(0, -makeupSuffix.length);
+      return { kind: 'makeup', datesText: makeupDate, year: firstPendingYear(makeupDate) };
+    }
+
+    return { kind: 'class', datesText: text, year: firstPendingYear(text) };
+  }
+
+  function firstPendingYear(text) {
+    var match = String(text).match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    return match ? match[3] : null;
+  }
+
+  function shortenPendingToken(token, panelYear) {
+    var value = String(token).trim();
+    var parts = value.split('/');
+
+    if (parts.length === 3 && panelYear && parts[2] === panelYear) {
+      return parts[0] + '/' + parts[1];
+    }
+
+    return value;
+  }
+
+  function shortenPendingDates(text, panelYear) {
+    return String(text).split(' ou ').map(function (part) {
+      return shortenPendingToken(part, panelYear);
+    }).join(' ou ');
+  }
+
+  function pendingGroupTitle(kind, count) {
+    if (kind === 'makeup') {
+      return count === 1 ? 'Reposição' : 'Reposições';
+    }
+
+    return '';
+  }
+
+  function renderPendingDateGroup(kind, items, panelYear) {
+    var isMakeup = kind === 'makeup';
+    var html = '<div class="pending-dates__group">';
+
+    html += '<div class="pending-dates__heading">' +
+      '<span>' + pendingGroupTitle(kind, items.length) + '</span>' +
+    '</div>';
+
+    if (isMakeup) {
+      html += '<ul class="pending-dates__makeups">';
+      _.each(items, function (item) {
+        html += '<li class="pending-dates__makeup">' +
+          '<span class="pending-dates__chip">' + _.escape(shortenPendingDates(item.datesText, panelYear)) + '</span>';
+        if (item.reason) {
+          html += '<span class="pending-dates__reason">reposição de ' +
+            _.escape(shortenPendingToken(item.reason, panelYear)) +
+          '</span>';
+        }
+        html += '</li>';
+      });
+      html += '</ul>';
+    } else {
+      html += '<div class="pending-dates__chips">';
+      _.each(items, function (item) {
+        html += '<span class="pending-dates__chip">' +
+          _.escape(shortenPendingDates(item.datesText, panelYear)) +
+        '</span>';
+      });
+      html += '</div>';
+    }
+
+    html += '</div>';
+    return html;
   }
 
   function fetchSteps() {

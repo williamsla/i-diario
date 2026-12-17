@@ -21,27 +21,45 @@ class StudentAverageFromIeducarFetcher
 
     nil
   rescue IeducarApi::Base::ApiError => error
-    logger.error "Erro ao buscar média do i-educar: #{error.message}"
-    logger.error "Backtrace: #{error.backtrace.join("\n")}" if error.backtrace
+    log_fetch_error(error)
     nil
   rescue StandardError => error
-    logger.error "Erro inesperado ao buscar média do i-educar: #{error.message}"
-    logger.error "Backtrace: #{error.backtrace.join("\n")}" if error.backtrace
+    log_fetch_error(error, unexpected: true)
+    nil
+  end
+
+  # Cada item é a matrícula ou o par [matrícula, código da turma no i-Educar].
+  # A turma entra na consulta para a matrícula sem enturmação ativa ainda devolver a nota.
+  def fetch_from_enrollments(enrollments, discipline_api_code, step_number)
+    return nil if discipline_api_code.blank? || step_number.blank?
+
+    Array(enrollments).each do |student_enrollment, school_class_id|
+      score = score_for_enrollment(
+        student_enrollment,
+        discipline_api_code,
+        step_number,
+        school_class_id: school_class_id
+      )
+      return score if score.present?
+    end
+
+    nil
+  rescue IeducarApi::Base::ApiError => error
+    log_fetch_error(error)
+    nil
+  rescue StandardError => error
+    log_fetch_error(error, unexpected: true)
     nil
   end
 
   private
 
-  def score_for_enrollment(student_enrollment, discipline_api_code, step_number)
+  def score_for_enrollment(student_enrollment, discipline_api_code, step_number, school_class_id: nil)
     return nil if student_enrollment.blank? || student_enrollment.api_code.blank?
 
-    records = discipline_records(student_enrollment, discipline_api_code)
+    records = discipline_records(student_enrollment, discipline_api_code, school_class_id)
     if records.nil?
-      result = api.fetch(
-        registration_id: student_enrollment.api_code,
-        discipline_id: discipline_api_code,
-        stage: step_number
-      )
+      result = api.fetch(score_params(student_enrollment, discipline_api_code, school_class_id).merge(stage: step_number))
       logger.info "Result: #{result.inspect}"
       return nil unless result.is_a?(Hash) && result['data'].present?
 
@@ -54,13 +72,19 @@ class StudentAverageFromIeducarFetcher
     nil
   end
 
-  def discipline_records(student_enrollment, discipline_api_code)
-    ReportQueryCache.fetch([:ieducar_student_scores, student_enrollment.api_code, discipline_api_code]) do
-      api.fetch_by_discipline(
-        registration_id: student_enrollment.api_code,
-        discipline_id: discipline_api_code
-      )
+  def discipline_records(student_enrollment, discipline_api_code, school_class_id = nil)
+    ReportQueryCache.fetch([:ieducar_student_scores, student_enrollment.api_code, discipline_api_code, school_class_id]) do
+      api.fetch_by_discipline(score_params(student_enrollment, discipline_api_code, school_class_id))
     end
+  end
+
+  def score_params(student_enrollment, discipline_api_code, school_class_id)
+    params = {
+      registration_id: student_enrollment.api_code,
+      discipline_id: discipline_api_code
+    }
+    params[:school_class_id] = school_class_id if school_class_id.present?
+    params
   end
 
   def score_from(stage_data)
@@ -92,6 +116,12 @@ class StudentAverageFromIeducarFetcher
 
   def api
     IeducarApi::StudentAverages.new(@ieducar_api_configuration.to_api)
+  end
+
+  def log_fetch_error(error, unexpected: false)
+    prefix = unexpected ? 'Erro inesperado ao buscar média do i-educar' : 'Erro ao buscar média do i-educar'
+    logger.error "#{prefix}: #{error.message}"
+    logger.error "Backtrace: #{error.backtrace.join("\n")}" if error.backtrace
   end
 
   def logger

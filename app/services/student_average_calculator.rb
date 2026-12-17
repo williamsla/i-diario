@@ -19,9 +19,13 @@ class StudentAverageCalculator
     @recovery_lowest_note_in_step = student_notes_query.recovery_lowest_note_in_step(step)
     @recovery_diary_records = student_notes_query.recovery_diary_records
 
-    # Se não houver notas locais, tentar buscar do i-educar
+    # Sem nota local, a média da etapa já gravada a partir do i-Educar vale.
+    # Só consulta a API quando essa média ainda não foi salva.
     if daily_note_students.blank? && recovery_diary_records.blank? && recovery_lowest_note_in_step.blank?
       return nil unless ieducar_fallback
+
+      stored = stored_ieducar_average(classroom, discipline, step)
+      return stored unless stored.nil?
 
       return fetch_average_from_ieducar(classroom, discipline, step)
     end
@@ -170,6 +174,18 @@ class StudentAverageCalculator
     )
   end
 
+  def stored_ieducar_average(classroom, discipline, step)
+    StudentStepAverage.ieducar_average(
+      student: student,
+      classroom: classroom,
+      discipline: discipline,
+      step: step
+    )
+  rescue StandardError => error
+    Rails.logger.error "Erro ao ler média da etapa do aluno #{student.id}: #{error.message}"
+    nil
+  end
+
   def fetch_average_from_ieducar(classroom, discipline, step)
     ieducar_api_configuration = ReportQueryCache.fetch(:ieducar_api_configuration) do
       IeducarApiConfiguration.current
@@ -180,11 +196,16 @@ class StudentAverageCalculator
     ReportQueryCache.fetch(cache_key) do
       fetcher = StudentAverageFromIeducarFetcher.new(ieducar_api_configuration)
       average = fetcher.fetch(student.id, classroom.id, discipline.id, step.step_number)
-
-      if average.present?
-        ScoreRounder.new(classroom, RoundedAvaliations::NUMERICAL_EXAM, step).round(average)
-      else
+      if average.nil?
         nil
+      else
+        StudentStepAverage.keep_ieducar!(
+          student: student,
+          classroom: classroom,
+          discipline: discipline,
+          step: step,
+          average: average
+        )
       end
     end
   rescue StandardError => error

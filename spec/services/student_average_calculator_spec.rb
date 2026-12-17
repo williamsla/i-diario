@@ -1,0 +1,32 @@
+require 'rails_helper'
+
+RSpec.describe StudentAverageCalculator, type: :service do
+  let(:student) { double(:student, id: 10) }
+  let(:classroom) { double(:classroom, id: 20) }
+  let(:discipline) { double(:discipline, id: 30) }
+  let(:step) { double(:step, start_at: Date.new(2026, 2, 1), end_at: Date.new(2026, 4, 30), step_number: 1) }
+  let(:notes_query) do
+    instance_double(
+      StudentNotesQuery,
+      daily_note_students: [],
+      transfer_notes: [],
+      previous_enrollments_daily_note_students: [],
+      recovery_diary_records: [],
+      recovery_lowest_note_in_step: nil
+    )
+  end
+
+  before do
+    allow(StudentNotesQuery).to receive(:new).and_return(notes_query)
+    allow(TestSettingFetcher).to receive(:current).and_return(double(:test_setting))
+  end
+
+  it 'usa a média da etapa já gravada e não consulta o i-Educar de novo' do
+    allow(StudentStepAverage).to receive(:ieducar_average).and_return(8.0)
+    expect(StudentAverageFromIeducarFetcher).not_to receive(:new)
+
+    average = described_class.new(student).calculate(classroom, discipline, step)
+
+    expect(average).to eq(8.0)
+  end
+end

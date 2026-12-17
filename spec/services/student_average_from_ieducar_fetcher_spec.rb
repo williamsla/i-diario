@@ -70,6 +70,18 @@ RSpec.describe StudentAverageFromIeducarFetcher, type: :service do
     expect(fetcher.fetch(1, 2, 3, 2)).to eq(8.0)
   end
 
+  it 'stops at the first enrollment that has a score for the stage' do
+    first = double(:enrollment, api_code: '1')
+    second = double(:enrollment, api_code: '2')
+    allow(api).to receive(:fetch_by_discipline) do |params|
+      raise 'não deveria consultar a matrícula seguinte' unless params[:registration_id] == '1'
+
+      [{ 'stage' => 1, 'score' => '6.0' }]
+    end
+
+    expect(fetcher.fetch_from_enrollments([first, second], '30', 1)).to eq(6.0)
+  end
+
   it 'returns nil when the list has no record for the requested stage' do
     allow(api).to receive(:fetch).and_return(
       'data' => [{ 'stage' => 3, 'score' => '6.0' }]

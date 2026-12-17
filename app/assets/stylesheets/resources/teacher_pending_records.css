@@ -217,6 +217,96 @@
   }
 }
 
+.pending-dates {
+  font-size: 12px;
+  line-height: 1.3;
+  color: #444;
+}
+
+.pending-dates__year {
+  margin-bottom: 8px;
+  color: #6b7280;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.pending-dates__group + .pending-dates__group {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.pending-dates__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: #6b7280;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.pending-dates__count {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #fff;
+  color: #555;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.pending-dates__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pending-dates__chip {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 1px solid #e1e4e8;
+  border-radius: 4px;
+  background: #fff;
+  color: #333;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pending-dates__makeups {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pending-dates__makeup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.pending-dates__makeup + .pending-dates__makeup {
+  margin-top: 6px;
+}
+
+.pending-dates__makeup .pending-dates__chip {
+  border-color: #f0d9b5;
+  background: #fffaf3;
+}
+
+.pending-dates__reason {
+  color: #8a6d3b;
+  font-size: 11px;
+  font-style: italic;
+}
+
 .pending-records-table-wrap {
   margin-top: 20px;
 }

@@ -1,0 +1,260 @@
+form.smart-form .oh-edit,
+form.smart-form .oh-edit *,
+form.smart-form .oh-courses,
+form.smart-form .oh-courses *,
+form.smart-form .oh-dates,
+form.smart-form .oh-dates * {
+  box-sizing: border-box;
+}
+
+form.smart-form .oh-edit__notice {
+  margin-bottom: 16px;
+}
+
+form.smart-form .oh-edit__facts {
+  display: grid;
+  grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
+  gap: 12px 28px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  background: #f6f7f9;
+  border: 1px solid #e4e7ec;
+  border-radius: 4px;
+}
+
+form.smart-form .oh-edit__fact span {
+  display: block;
+  margin: 0 0 3px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #7b8794;
+}
+
+form.smart-form .oh-edit__fact strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #243140;
+}
+
+form.smart-form section.oh-edit__general {
+  margin: 0 0 22px;
+  padding: 14px 16px 12px;
+  background: #f3f7fb;
+  border: 1px solid #d5e3f0;
+  border-left: 4px solid #3276b1;
+  border-radius: 4px;
+}
+
+form.smart-form .oh-edit__general h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #1e3d5c;
+}
+
+form.smart-form .oh-edit__general-check {
+  display: none;
+  margin-left: 6px;
+  color: #2f7d45;
+  font-size: 13px;
+}
+
+form.smart-form .oh-edit__general.has-dates .oh-edit__general-check {
+  display: inline;
+}
+
+form.smart-form .oh-edit__general p {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #5c7388;
+}
+
+form.smart-form .oh-courses {
+  margin: 0 0 8px;
+}
+
+form.smart-form .oh-courses__head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  margin: 0 0 4px;
+}
+
+form.smart-form .oh-courses__head h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #243140;
+}
+
+form.smart-form .oh-courses__badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #eef1f4;
+  color: #667381;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+form.smart-form .oh-courses__hint,
+form.smart-form .oh-courses__empty {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #6d7a86;
+}
+
+form.smart-form .oh-courses__grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 860px) {
+  form.smart-form .oh-courses__grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+form.smart-form .oh-courses__card {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 12px 10px;
+  background: #fff;
+  border: 1px solid #e3e8ee;
+  border-left: 4px solid #d5dde6;
+  border-radius: 4px;
+}
+
+form.smart-form .oh-courses__card.has-dates {
+  background: #f7fbf8;
+  border-color: #d3e6d8;
+  border-left-color: #2f7d45;
+}
+
+form.smart-form .oh-courses__name {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #243140;
+}
+
+form.smart-form .oh-courses__check {
+  display: none;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: #2f7d45;
+  font-size: 13px;
+}
+
+form.smart-form .oh-courses__card.has-dates .oh-courses__check {
+  display: inline;
+}
+
+form.smart-form .oh-dates__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+
+form.smart-form .oh-dates__input.form-control {
+  width: 148px;
+  flex: 0 0 148px;
+  height: 34px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid #c5d0dc;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: none;
+  color: #243140;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+form.smart-form .oh-dates__input.form-control:focus {
+  border-color: #3276b1;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(50, 118, 177, 0.16);
+}
+
+form.smart-form .oh-dates__input.form-control::placeholder {
+  color: #9aa6b2;
+}
+
+form.smart-form button.oh-dates__remove {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #ead9d9;
+  border-radius: 3px;
+  background: #fff;
+  color: #b15b5b;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+form.smart-form button.oh-dates__remove:hover,
+form.smart-form button.oh-dates__remove:focus {
+  background: #fdf4f4;
+  border-color: #e0bcbc;
+  color: #8f3d3d;
+  outline: none;
+}
+
+form.smart-form .oh-dates__row.is-blank.is-sole .oh-dates__remove {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+form.smart-form button.oh-dates__add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 0;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: #3276b1;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+form.smart-form button.oh-dates__add:hover,
+form.smart-form button.oh-dates__add:focus {
+  color: #245a8a;
+  text-decoration: underline;
+  outline: none;
+}
+
+@media (max-width: 720px) {
+  form.smart-form .oh-edit__facts {
+    grid-template-columns: 1fr;
+  }
+}

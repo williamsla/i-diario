@@ -248,6 +248,9 @@ module AvaliationBatchGrades
         can_unlock = student_can_unlock_notes_by_student_id?(student.id)
         notes = cols.map { |col| note_for(student.id, col) }
         notes_unlocked = can_unlock && notes.any?(&:present?)
+        remote_note = remote_note_for(student, active, notes)
+        average = preview_average(student.id, cols)
+        average = remote_note if average.blank? && remote_note.present?
         row = {
           id: student.id,
           active: active,
@@ -256,11 +259,13 @@ module AvaliationBatchGrades
           name: batch_student_display_name(enrollment, active),
           status_message: batch_student_status_message(enrollment, active),
           notes: notes,
-          average: preview_average(student.id, cols),
+          remote_note: remote_note,
+          average: average,
           total_points: preview_weighted_total(student.id, cols)
         }
         if batch_mode == :weighted_sum
-          row[:normalized_average] = preview_weighted_normalized_average(student.id, cols)
+          normalized = preview_weighted_normalized_average(student.id, cols)
+          row[:normalized_average] = normalized.presence || remote_note
         end
         row
       end
@@ -300,6 +305,54 @@ module AvaliationBatchGrades
             end
         end
       end
+    end
+
+    # Aluno fora da etapa não tem nota local. A nota do i-Educar aparece no campo
+    # para consulta e fica gravada só como média final da etapa.
+    def remote_note_for(student, active, notes)
+      return if active
+      return if notes.any?(&:present?)
+      return if discipline.try(:api_code).blank? || step.try(:step_number).blank?
+
+      raw = ieducar_notes.for_student(
+        student: student,
+        classroom_enrollment_ids: classroom_secs_for_student(student.id).map(&:student_enrollment_id),
+        year: classroom_record.year,
+        discipline_api_code: discipline.api_code,
+        step_number: step.step_number,
+        classroom_code: classroom_api_code
+      )
+      if raw.present?
+        return StudentStepAverage.keep_ieducar!(
+          student: student,
+          classroom: classroom_record,
+          discipline: discipline,
+          step: step,
+          average: raw
+        )
+      end
+
+      stored_step_average(student)
+    rescue StandardError => error
+      Rails.logger.error(
+        "Erro ao buscar nota do i-Educar para o aluno #{student.id} na etapa #{step.try(:step_number)}: #{error.message}"
+      )
+      stored_step_average(student)
+    end
+
+    def stored_step_average(student)
+      StudentStepAverage.ieducar_average(
+        student: student,
+        classroom: classroom_record,
+        discipline: discipline,
+        step: step
+      )
+    rescue StandardError
+      nil
+    end
+
+    def ieducar_notes
+      @ieducar_notes ||= IeducarNote.new
     end
 
     def note_for(student_id, col)

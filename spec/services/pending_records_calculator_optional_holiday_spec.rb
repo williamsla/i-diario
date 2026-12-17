@@ -171,6 +171,94 @@ RSpec.describe PendingRecordsCalculator, type: :service do
       expect(pending_content_dates).not_to include(make_up_date, second_date)
     end
 
+    it 'keeps both makeup dates when the school day frequency is only the regular class' do
+      second_date = make_up_date + 7.days
+      holiday = OptionalHoliday.order(:id).last
+      create(:optional_holiday_general_makeup, optional_holiday: holiday, make_up_date: second_date, user: holiday.user)
+      allow(DailyFrequencyLessonNumbers).to receive(:makeup_recorded?).and_return(false)
+
+      pending_frequency_dates = apply_frequency_makeups(
+        second_date,
+        frequency_dates_set: [make_up_date],
+        frequency_class_numbers: { make_up_date => [1, 2] },
+        frequency_school_days: [make_up_date]
+      )
+
+      expect(pending_frequency_dates).to include(make_up_date, second_date)
+    end
+
+    it 'drops both makeup dates when the makeup class numbers were recorded' do
+      second_date = make_up_date + 7.days
+      holiday = OptionalHoliday.order(:id).last
+      create(:optional_holiday_general_makeup, optional_holiday: holiday, make_up_date: second_date, user: holiday.user)
+      allow(DailyFrequencyLessonNumbers).to receive(:makeup_recorded?).and_return(true)
+
+      pending_frequency_dates = apply_frequency_makeups(
+        second_date,
+        frequency_dates_set: [make_up_date],
+        frequency_class_numbers: { make_up_date => [1, 2, 3, 4] },
+        frequency_school_days: [make_up_date]
+      )
+
+      expect(pending_frequency_dates).not_to include(make_up_date, second_date)
+    end
+
+    it 'keeps the general makeup pending when the recorded frequency is the regular class' do
+      second_date = make_up_date + 7.days
+      holiday = OptionalHoliday.order(:id).last
+      create(:optional_holiday_general_makeup, optional_holiday: holiday, make_up_date: second_date, user: holiday.user)
+
+      pending_frequency_dates = apply_frequency_makeups(
+        second_date,
+        frequency_dates_set: [make_up_date],
+        frequency_school_days: [make_up_date],
+        general_makeup_dates: Set.new
+      )
+
+      expect(pending_frequency_dates).to include(make_up_date, second_date)
+    end
+
+    it 'drops the general makeup when a makeup frequency exists' do
+      second_date = make_up_date + 7.days
+      holiday = OptionalHoliday.order(:id).last
+      create(:optional_holiday_general_makeup, optional_holiday: holiday, make_up_date: second_date, user: holiday.user)
+
+      pending_frequency_dates = apply_frequency_makeups(
+        second_date,
+        frequency_dates_set: [make_up_date],
+        frequency_school_days: [make_up_date],
+        general_makeup_dates: Set.new([second_date])
+      )
+
+      expect(pending_frequency_dates).not_to include(make_up_date, second_date)
+    end
+
+    def apply_frequency_makeups(end_date, frequency_dates_set:, frequency_class_numbers: nil,
+                                frequency_school_days: [], general_makeup_dates: nil)
+      pending_frequency_dates = []
+      calculator.send(
+        :apply_optional_holidays!,
+        pending_frequency_dates,
+        [],
+        classroom,
+        classroom.period,
+        holiday_date,
+        end_date,
+        Date.current,
+        frequency_dates_set: frequency_dates_set,
+        content_dates_set: [],
+        frequency_class_numbers: frequency_class_numbers,
+        frequency_school_days: frequency_school_days,
+        general_makeup_dates: general_makeup_dates,
+        discipline_id: 99,
+        frequency_weekday_numbers: [holiday_date.wday],
+        content_weekday_numbers: [holiday_date.wday],
+        discarded_weekday_numbers: [],
+        makeup_groups: { frequency: [], content: [] }
+      )
+      pending_frequency_dates
+    end
+
     def apply_school_day_makeups(end_date, content_dates_set:, makeup_content_dates:, content_school_days:,
                                  content_class_numbers: nil, discipline_id: nil)
       pending_content_dates = []

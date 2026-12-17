@@ -81,5 +81,39 @@ RSpec.describe AttendanceRecordReportForm, type: :model do
         expect(collapsed.map(&:period)).to eq([Periods::VESPERTINE.to_i])
       end
     end
+
+    context 'quando a mesma aula tem o lançamento normal e o segundo lançamento' do
+      let(:period) { Periods::FULL }
+      let(:frequency_with_type) { Struct.new(:class_number, :period, :entry_type) }
+
+      it 'mantém a aula normal e a reposição' do
+        frequencies = [
+          frequency_with_type.new(1, Periods::MATUTINAL.to_i, nil),
+          frequency_with_type.new(2, Periods::MATUTINAL.to_i, nil),
+          frequency_with_type.new(1, Periods::VESPERTINE.to_i, 'makeup'),
+          frequency_with_type.new(2, Periods::VESPERTINE.to_i, 'makeup')
+        ]
+
+        collapsed = form.collapse_frequencies_for_date(frequencies)
+
+        expect(collapsed.map { |frequency| [frequency.class_number, frequency.entry_type] }).to eq([
+          [1, nil],
+          [1, 'makeup'],
+          [2, nil],
+          [2, 'makeup']
+        ])
+      end
+
+      it 'mantém a frequência geral e a reposição geral' do
+        frequencies = [
+          frequency_with_type.new(nil, Periods::MATUTINAL.to_i, nil),
+          frequency_with_type.new(nil, Periods::MATUTINAL.to_i, 'extra_activity')
+        ]
+
+        collapsed = form.collapse_frequencies_for_date(frequencies)
+
+        expect(collapsed.map(&:entry_type)).to eq([nil, 'extra_activity'])
+      end
+    end
   end
 end

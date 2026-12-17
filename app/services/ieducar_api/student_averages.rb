@@ -40,7 +40,7 @@ module IeducarApi
       raise ApiError, 'É necessário informar o discipline_id' if discipline_id.blank?
       raise ApiError, 'É necessário informar o stage (etapa)' if stage.blank?
 
-      cache_key = score_cache_key(registration_id, discipline_id, stage)
+      cache_key = score_cache_key(registration_id, discipline_id, stage, params[:school_class_id])
       cached = Rails.cache.read(cache_key)
       return cached unless cached.nil?
 
@@ -52,6 +52,7 @@ module IeducarApi
         discipline_id: discipline_id,
         stage: stage
       }
+      query_params[:school_class_id] = params[:school_class_id] if params[:school_class_id].present?
       request_url = "#{endpoint}?#{query_params.to_query}"
 
       log_request(endpoint, registration_id, discipline_id, stage)
@@ -70,7 +71,7 @@ module IeducarApi
       raise ApiError, 'É necessário informar o registration_id' if registration_id.blank?
       raise ApiError, 'É necessário informar o discipline_id' if discipline_id.blank?
 
-      cache_key = scores_cache_key(registration_id, discipline_id)
+      cache_key = scores_cache_key(registration_id, discipline_id, params[:school_class_id])
       cached = Rails.cache.read(cache_key)
       return cached unless cached.nil?
 
@@ -81,6 +82,7 @@ module IeducarApi
         registration_id: registration_id,
         discipline_id: discipline_id
       }
+      query_params[:school_class_id] = params[:school_class_id] if params[:school_class_id].present?
       request_url = "#{endpoint}?#{query_params.to_query}"
 
       log_request(endpoint, registration_id, discipline_id, 'todas')
@@ -102,13 +104,14 @@ module IeducarApi
       Sidekiq.logger.info(message)
     end
 
-    def scores_cache_key(registration_id, discipline_id)
+    def scores_cache_key(registration_id, discipline_id, school_class_id)
       [
         'ieducar-student-scores',
         Entity.current&.id,
         url,
         registration_id.to_s,
-        discipline_id.to_s
+        discipline_id.to_s,
+        school_class_id.to_s
       ]
     end
 
@@ -127,14 +130,15 @@ module IeducarApi
       message.include?('404') || message.include?('não encontrado')
     end
 
-    def score_cache_key(registration_id, discipline_id, stage)
+    def score_cache_key(registration_id, discipline_id, stage, school_class_id)
       [
         'ieducar-student-score',
         Entity.current&.id,
         url,
         registration_id.to_s,
         discipline_id.to_s,
-        stage.to_s
+        stage.to_s,
+        school_class_id.to_s
       ]
     end
 

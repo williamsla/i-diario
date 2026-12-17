@@ -97,16 +97,33 @@ class AttendanceRecordReportForm
   def collapse_frequencies_for_date(frequencies_aux)
     if all_periods?
       return frequencies_aux.sort_by { |frequency|
-        [frequency.period.to_i, frequency.class_number.to_i]
+        [frequency.period.to_i, frequency.class_number.to_i, frequency_entry_sort(frequency)]
       }
     end
 
-    # Um turno específico fica com uma coluna por aula, mesmo se o mesmo número
-    # existir em outro turno.
+    # A aula normal continua com uma coluna por número. Reposição e atividade
+    # extra permanecem ao lado, mesmo quando repetem esse número em outro turno.
     frequencies_aux
-      .group_by { |frequency| frequency.class_number.to_s }
-      .map { |_class_number, same_class| preferred_frequency(same_class) }
-      .sort_by { |frequency| frequency.class_number.to_i }
+      .group_by { |frequency| [frequency.class_number.to_s, frequency_entry_group(frequency)] }
+      .map { |_key, same_class| preferred_frequency(same_class) }
+      .sort_by { |frequency| [frequency.class_number.to_i, frequency_entry_sort(frequency)] }
+  end
+
+  def frequency_entry_group(frequency)
+    return '' unless frequency.respond_to?(:entry_type)
+
+    type = frequency.entry_type.to_s
+    return type if [ContentRecordEntryTypes::MAKEUP, ContentRecordEntryTypes::EXTRA_ACTIVITY].include?(type)
+
+    ''
+  end
+
+  def frequency_entry_sort(frequency)
+    case frequency_entry_group(frequency)
+    when ContentRecordEntryTypes::MAKEUP then 1
+    when ContentRecordEntryTypes::EXTRA_ACTIVITY then 2
+    else 0
+    end
   end
 
   def preferred_frequency(frequencies_aux)
