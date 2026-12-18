@@ -56,11 +56,15 @@ module AvaliationBatchGrades
       ids = Array(avaliation_ids).compact
       return Set.new if ids.empty?
 
+      # A tela exibe a nota mesmo quando a linha ficou inativa.
+      # Nota de transferência só conta na linha ativa, como antes.
       notes = DailyNoteStudent
-              .active
               .joins(:daily_note)
               .where(daily_notes: { avaliation_id: ids })
-              .where('daily_note_students.note IS NOT NULL OR daily_note_students.transfer_note_id IS NOT NULL')
+              .where(
+                'daily_note_students.note IS NOT NULL OR ' \
+                '(daily_note_students.active = TRUE AND daily_note_students.transfer_note_id IS NOT NULL)'
+              )
               .pluck('daily_notes.avaliation_id', 'daily_note_students.student_id')
 
       exemptions = AvaliationExemption

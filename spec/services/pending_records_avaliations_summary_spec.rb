@@ -150,6 +150,55 @@ RSpec.describe PendingRecordsAvaliationsSummary, type: :service do
       expect(record[:students_without_note_count]).to eq(1)
     end
 
+    it 'não conta aluno da série sem avaliação numérica na turma multisseriada' do
+      staying = enroll_student
+      concept_grade = create(:classrooms_grade, :score_type_concept, classroom: classroom)
+      concept_student = create(:student)
+      concept_enrollment = create(:student_enrollment, student: concept_student)
+      create(
+        :student_enrollment_classroom,
+        classrooms_grade: concept_grade,
+        student_enrollment: concept_enrollment,
+        joined_at: Date.new(year, 1, 1),
+        left_at: ''
+      )
+      launch_avaliation(staying => 8, concept_student => nil)
+
+      record = summarize
+
+      expect(record[:students_without_note_status]).to eq(described_class::COMPLETE)
+      expect(record[:students_without_note_count]).to eq(0)
+    end
+
+    it 'não conta linha em branco de aluno que a tela de lançamento não cobra' do
+      staying = enroll_student
+      ghost = create(:student)
+      classrooms_grade = ClassroomsGrade.find_by(classroom_id: classroom.id)
+      ghost_enrollment = create(:student_enrollment, student: ghost)
+      # A enturmação antiga cobre o dia da prova. A aberta, que a tela usa,
+      # começa depois da etapa e não é cobrada.
+      create(
+        :student_enrollment_classroom,
+        classrooms_grade: classrooms_grade,
+        student_enrollment: ghost_enrollment,
+        joined_at: Date.new(year, 1, 1),
+        left_at: Date.new(year, 12, 1)
+      )
+      create(
+        :student_enrollment_classroom,
+        classrooms_grade: classrooms_grade,
+        student_enrollment: ghost_enrollment,
+        joined_at: Date.new(year + 1, 1, 15),
+        left_at: ''
+      )
+      launch_avaliation(staying => 8, ghost => nil)
+
+      record = summarize
+
+      expect(record[:students_without_note_status]).to eq(described_class::COMPLETE)
+      expect(record[:students_without_note_count]).to eq(0)
+    end
+
     it 'não cobra nota de quem saiu antes da etapa' do
       staying = enroll_student
       enroll_student(joined_at: Date.new(year, 1, 1), left_at: Date.new(year, 3, 1))

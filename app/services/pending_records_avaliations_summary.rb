@@ -82,38 +82,20 @@ class PendingRecordsAvaliationsSummary
     Discipline.where(id: ids, disregard_for_progression: true).pluck(:id).to_set
   end
 
-  # A view deixa de fora aluno sem linha de nota e aluno que cursou a etapa
-  # fora do dia da avaliação. A tela de lote mostra esses campos em branco.
+  # A referência é quem a tela de lançamento numérico cobra.
+  # A view daily_note_statuses ainda vê linha em branco de aluno que saiu
+  # dessa lista: enturmação antiga, fora da etapa, ou série sem nota
+  # numérica na turma multisseriada. Isso inflava o "parcial".
   def count_students_without_note_by_discipline(discipline_ids)
-    legacy = legacy_student_ids_by_discipline(discipline_ids)
     missing = required_students_missing_note_by_discipline(discipline_ids)
 
     discipline_ids.each_with_object({}) do |discipline_id, acc|
-      ids = values_for(legacy, discipline_id) + values_for(missing, discipline_id)
-      acc[discipline_id] = ids.uniq.size
+      acc[discipline_id] = values_for(missing, discipline_id).uniq.size
     end
   end
 
   def values_for(grouped, discipline_id)
     grouped.fetch(discipline_id) { grouped[discipline_id.to_i] } || []
-  end
-
-  def legacy_student_ids_by_discipline(discipline_ids)
-    rows = DailyNoteStudent
-           .active
-           .where(note: nil, transfer_note_id: nil)
-           .joins(daily_note: [:avaliation, :daily_note_status])
-           .merge(DailyNote.by_classroom_id(@classroom.id))
-           .merge(Avaliation.by_discipline_id(discipline_ids))
-           .merge(Avaliation.by_test_date_between(@start_date, @end_date))
-           .merge(DailyNoteStatus.by_status(DailyNoteStatuses::INCOMPLETE))
-           .distinct
-           .pluck('avaliations.discipline_id', 'daily_note_students.student_id')
-
-    rows.each_with_object({}) do |(discipline_id, student_id), acc|
-      acc[discipline_id] ||= []
-      acc[discipline_id] << student_id
-    end
   end
 
   def required_students_missing_note_by_discipline(discipline_ids)
@@ -147,8 +129,10 @@ class PendingRecordsAvaliationsSummary
     return Set.new if discipline_ids.blank?
 
     DailyNoteStudent
-      .active
-      .where('daily_note_students.note IS NOT NULL OR daily_note_students.transfer_note_id IS NOT NULL')
+      .where(
+        'daily_note_students.note IS NOT NULL OR ' \
+        '(daily_note_students.active = TRUE AND daily_note_students.transfer_note_id IS NOT NULL)'
+      )
       .joins(daily_note: :avaliation)
       .merge(DailyNote.by_classroom_id(@classroom.id))
       .merge(Avaliation.by_discipline_id(discipline_ids))

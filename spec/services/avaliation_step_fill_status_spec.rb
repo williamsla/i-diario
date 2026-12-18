@@ -272,6 +272,90 @@ RSpec.describe AvaliationStepFillStatus, type: :service do
         expect(status.complete_count).to eq(0)
       end
 
+      it 'não cobra nota numérica da outra série na turma multisseriada' do
+        numeric_student = create(:student)
+        enroll(numeric_student, joined_at: Date.new(classroom.year, 1, 1))
+        concept_grade = create(:classrooms_grade, :score_type_concept, classroom: classroom)
+        concept_student = create(:student)
+        concept_enrollment = create(:student_enrollment, student: concept_student)
+        create(
+          :student_enrollment_classroom,
+          classrooms_grade: concept_grade,
+          student_enrollment: concept_enrollment,
+          joined_at: Date.new(classroom.year, 1, 1),
+          left_at: ''
+        )
+        avaliation = persist_avaliation(discipline, Date.new(classroom.year, 3, 15))
+        persist_note(avaliation, 8, numeric_student)
+        persist_note(avaliation, nil, concept_student)
+
+        view_status = DailyNote.where(avaliation_id: avaliation.id)
+                                .joins(:daily_note_status)
+                                .pluck('daily_note_statuses.status')
+        status = described_class.new(
+          classroom: classroom,
+          discipline: discipline,
+          steps: steps
+        ).by_step_id[steps.first.id]
+
+        expect(view_status).to include(DailyNoteStatuses::INCOMPLETE)
+        expect(status.key).to eq(described_class::COMPLETE)
+        expect(status.complete_count).to eq(1)
+      end
+
+      it 'não deixa a etapa parcial por linha em branco de quem a tela não cobra' do
+        enroll(student, joined_at: Date.new(classroom.year, 1, 1))
+        ghost = create(:student)
+        grade_link = ClassroomsGrade.find_by(classroom_id: classroom.id)
+        ghost_enrollment = create(:student_enrollment, student: ghost)
+        create(
+          :student_enrollment_classroom,
+          classrooms_grade: grade_link,
+          student_enrollment: ghost_enrollment,
+          joined_at: Date.new(classroom.year, 1, 1),
+          left_at: Date.new(classroom.year, 6, 1)
+        )
+        create(
+          :student_enrollment_classroom,
+          classrooms_grade: grade_link,
+          student_enrollment: ghost_enrollment,
+          joined_at: Date.new(classroom.year, 7, 15),
+          left_at: ''
+        )
+        avaliation = persist_avaliation(discipline, Date.new(classroom.year, 3, 15))
+        persist_note(avaliation, 8, student)
+        persist_note(avaliation, nil, ghost)
+
+        view_status = DailyNote.where(avaliation_id: avaliation.id)
+                                .joins(:daily_note_status)
+                                .pluck('daily_note_statuses.status')
+        status = described_class.new(
+          classroom: classroom,
+          discipline: discipline,
+          steps: steps
+        ).by_step_id[steps.first.id]
+
+        expect(view_status).to include(DailyNoteStatuses::INCOMPLETE)
+        expect(status.key).to eq(described_class::COMPLETE)
+        expect(status.complete_count).to eq(1)
+      end
+
+      it 'considera nota visível na tela mesmo com a linha inativa' do
+        enroll(student, joined_at: Date.new(classroom.year, 1, 1))
+        avaliation = persist_avaliation(discipline, Date.new(classroom.year, 3, 15))
+        daily_note = persist_note(avaliation, 8, student)
+        daily_note.students.find_by(student_id: student.id).update_columns(active: false, note: 8)
+
+        status = described_class.new(
+          classroom: classroom,
+          discipline: discipline,
+          steps: steps
+        ).by_step_id[steps.first.id]
+
+        expect(status.key).to eq(described_class::COMPLETE)
+        expect(status.complete_count).to eq(1)
+      end
+
       it 'não cobra nota de quem saiu antes da etapa' do
         enroll(student, joined_at: Date.new(classroom.year, 1, 1))
         left_student = create(:student)

@@ -87,9 +87,12 @@ class AvaliationStepFillStatus
     { complete: complete, started: started }
   end
 
-  # A view sozinha marca a avaliação completa quando não existe linha incompleta.
-  # Aluno que cursou a etapa e não tem nota (sem linha, ou fora do dia da prova)
-  # deixa o grupo incompleto mesmo que a view diga o contrário.
+  # A view daily_note_statuses erra nos dois sentidos.
+  # Ela ignora aluno da etapa sem linha de nota, e também marca incompleta
+  # uma linha em branco de quem a tela de lançamento não cobra — por exemplo
+  # a série sem avaliação numérica numa turma multisseriada.
+  # Com aluno obrigatório, a cobertura da tela decide.
+  # Sem aluno obrigatório, continua valendo a view.
   def self.complete_ids_for(avaliations:, instrument_test_ids:, coverage:, satisfied_pairs:, view_complete_ids:)
     view_complete_ids = view_complete_ids.to_set
     groups_for(avaliations, instrument_test_ids).each_with_object(Set.new) do |group, complete|
@@ -99,7 +102,7 @@ class AvaliationStepFillStatus
 
       if covered.nil?
         ids.each { |id| complete << id if view_complete_ids.include?(id) }
-      elsif ids.any? { |id| view_complete_ids.include?(id) }
+      elsif ids.first
         complete << ids.first
       end
     end
