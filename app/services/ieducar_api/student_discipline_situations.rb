@@ -10,7 +10,7 @@ module IeducarApi
       raise ApiError, 'É necessário informar a disciplina' if discipline_id.blank?
 
       cache_key = [
-        'ieducar-discipline-situations',
+        'ieducar-discipline-situations-v2',
         Entity.current&.id,
         url,
         school_class_id.to_s,

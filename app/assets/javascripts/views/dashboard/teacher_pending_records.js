@@ -552,7 +552,29 @@ $(function(){
     });
   }
 
-  function renderStudentsWithoutNoteBadge(record) {
+  function notesLaunchUrl(stepId, disciplineId) {
+    return Routes.open_notes_dashboard_teacher_pending_records_pt_br_path({
+      step_id: stepId,
+      discipline_id: disciplineId
+    });
+  }
+
+  function renderStudentsWithoutNoteLink(label, color, title, stepData, record, extraStyle) {
+    var disciplineId = record.discipline_id;
+    var stepId = stepData && stepData.step_id;
+
+    if (!disciplineId || !stepId) {
+      return '<span class="btn" style="border-radius: 20px; padding: 6px 15px; cursor: default; background-color: ' + color + '; color: white;' + (extraStyle || '') + '" title="' + title + '">' +
+        label +
+      '</span>';
+    }
+
+    return '<a class="btn students-without-note-link" href="' + notesLaunchUrl(stepId, disciplineId) + '" style="border-radius: 20px; padding: 6px 15px; cursor: pointer; background-color: ' + color + '; color: white; text-decoration: none;' + (extraStyle || '') + '" title="' + title + '">' +
+      label +
+    '</a>';
+  }
+
+  function renderStudentsWithoutNoteBadge(record, stepData) {
     var count = record.students_without_note_count || 0;
     var status = record.students_without_note_status;
 
@@ -567,15 +589,24 @@ $(function(){
     }
 
     if (status === 'partial') {
-      return '<span class="btn" style="border-radius: 20px; padding: 6px 15px; cursor: default; background-color: #ff9800; color: white; white-space: normal; line-height: 1.3;" title="Há notas lançadas, mas ainda existem alunos sem nota nesta etapa.">' +
-        'Parcial · ' + count + ' aluno(s)' +
-      '</span>';
+      return renderStudentsWithoutNoteLink(
+        'Parcial · ' + count + ' aluno(s)',
+        '#ff9800',
+        'Abrir o lançamento de notas desta disciplina na etapa selecionada.',
+        stepData,
+        record,
+        ' white-space: normal; line-height: 1.3;'
+      );
     }
 
     if (status === 'not_started') {
-      return '<span class="btn" style="border-radius: 20px; padding: 6px 15px; cursor: default; background-color: #757575; color: white;" title="Nenhuma avaliação cadastrada na etapa, ou todas as notas ainda em branco.">' +
-        'Não iniciou' +
-      '</span>';
+      return renderStudentsWithoutNoteLink(
+        'Não iniciou',
+        '#757575',
+        'Abrir o lançamento de notas desta disciplina na etapa selecionada.',
+        stepData,
+        record
+      );
     }
 
     return '<span class="btn" style="border-radius: 20px; padding: 6px 15px; cursor: default; color: green; font-size: 30px;" title="Tudo certo, sem pendências.">' +
@@ -626,7 +657,7 @@ $(function(){
         if (record.notes_required === false && showOptionalDisciplineNoteMessage(stepData)) {
           studentsWithoutNoteBadge = notesNotRequiredHtml();
         } else {
-          studentsWithoutNoteBadge = renderStudentsWithoutNoteBadge(record);
+          studentsWithoutNoteBadge = renderStudentsWithoutNoteBadge(record, stepData);
         }
 
         avaliationsColumnsHtml =

@@ -1,6 +1,9 @@
 a.final-recovery-pending-link,
 a.final-recovery-pending-link:hover,
-a.final-recovery-pending-link:focus {
+a.final-recovery-pending-link:focus,
+a.students-without-note-link,
+a.students-without-note-link:hover,
+a.students-without-note-link:focus {
   color: #fff;
   text-decoration: none;
 }

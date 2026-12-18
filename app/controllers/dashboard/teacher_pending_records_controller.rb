@@ -168,6 +168,22 @@ class Dashboard::TeacherPendingRecordsController < ApplicationController
     end
   end
 
+  def open_notes
+    discipline = discipline_allocated_to_current_teacher
+    step = step_for_pending_notes
+    if discipline.blank? || step.blank?
+      redirect_to root_path, alert: 'Não foi possível abrir o lançamento de notas desta etapa.'
+      return
+    end
+
+    current_user.update!(
+      current_discipline_id: discipline.id,
+      current_knowledge_area_id: discipline.knowledge_area_id
+    )
+
+    redirect_to new_batch_avaliations_path(step_id: step.id)
+  end
+
   def dates
     return render json: { error: 'Parâmetros inválidos' }, status: :bad_request if params[:step_id].blank? || (params[:discipline_id].blank? && params[:knowledge_area_id].blank?)
 
@@ -206,6 +222,12 @@ class Dashboard::TeacherPendingRecordsController < ApplicationController
   def last_step?(steps, step)
     last_step = steps.max_by(&:end_at)
     last_step.present? && last_step.id == step.id
+  end
+
+  def step_for_pending_notes
+    return if params[:step_id].blank? || current_user_classroom.blank?
+
+    StepsFetcher.new(current_user_classroom).step_by_id(params[:step_id])
   end
 
   def discipline_allocated_to_current_teacher

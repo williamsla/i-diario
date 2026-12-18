@@ -49,6 +49,40 @@ RSpec.describe Dashboard::TeacherPendingRecordsController, type: :controller do
     allow(controller).to receive(:current_school_calendar).and_return(school_calendar)
   end
 
+  describe 'GET #open_notes' do
+    let(:step) { instance_double(SchoolCalendarStep, id: 42) }
+
+    before do
+      fetcher = instance_double(StepsFetcher)
+      allow(StepsFetcher).to receive(:new).with(classroom).and_return(fetcher)
+      allow(fetcher).to receive(:step_by_id) do |step_id|
+        step if step_id.to_s == '42'
+      end
+    end
+
+    it 'abre o lançamento de notas da etapa e da disciplina clicadas' do
+      get :open_notes, params: { locale: 'pt-BR', discipline_id: discipline.id, step_id: 42 }
+
+      expect(response).to redirect_to(new_batch_avaliations_path(locale: 'pt-BR', step_id: step.id))
+      expect(user.reload.current_discipline_id).to eq(discipline.id)
+      expect(user.current_knowledge_area_id).to eq(discipline.knowledge_area_id)
+    end
+
+    it 'não troca a disciplina quando a etapa não pertence à turma' do
+      get :open_notes, params: { locale: 'pt-BR', discipline_id: discipline.id, step_id: 99 }
+
+      expect(response).to redirect_to(root_path(locale: 'pt-BR'))
+      expect(user.reload.current_discipline_id).to eq(other_discipline.id)
+    end
+
+    it 'não troca a disciplina quando o professor não está alocado nela' do
+      get :open_notes, params: { locale: 'pt-BR', discipline_id: other_discipline.id, step_id: 42 }
+
+      expect(response).to redirect_to(root_path(locale: 'pt-BR'))
+      expect(user.reload.current_discipline_id).to eq(other_discipline.id)
+    end
+  end
+
   describe 'GET #open_final_recovery' do
     it 'abre um novo registro já na disciplina clicada' do
       get :open_final_recovery, params: { locale: 'pt-BR', discipline_id: discipline.id }

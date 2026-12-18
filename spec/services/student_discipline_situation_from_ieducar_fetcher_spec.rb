@@ -42,4 +42,17 @@ RSpec.describe StudentDisciplineSituationFromIeducarFetcher, type: :service do
 
     expect(described_class.by_enrollment(double(api_code: nil), discipline, [])).to eq({})
   end
+
+  it 'mantém a transferência da matrícula desta escola quando o componente ainda está cursando' do
+    allow(api).to receive(:fetch).and_return(
+      'data' => [
+        { 'registration_id' => 99, 'situation' => 'Cursando' }
+      ]
+    )
+    enrollment = double(:enrollment, api_code: '99', status: StudentEnrollmentStatus::TRANSFERRED)
+
+    expect(described_class.by_enrollment(classroom, discipline, [enrollment])).to eq(
+      '99' => 'Transferido'
+    )
+  end
 end
