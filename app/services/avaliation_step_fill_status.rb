@@ -32,11 +32,18 @@ class AvaliationStepFillStatus
   end
 
   def by_step_id
+    satisfied = AvaliationBatchGrades::StepNoteCoverage.satisfied_pairs_for(all_avaliations.map(&:id))
     steps.each_with_object({}) do |step, acc|
+      avaliations = avaliations_in(step)
+      coverage = AvaliationBatchGrades::StepNoteCoverage.new(
+        classroom: classroom,
+        discipline: discipline,
+        step: step
+      )
       acc[step.id] = self.class.for_step(
-        avaliations: avaliations_in(step),
+        avaliations: avaliations,
         instrument_test_ids: instrument_test_ids_for(step),
-        complete_ids: complete_avaliation_ids,
+        complete_ids: complete_ids_for(avaliations, instrument_test_ids_for(step), coverage, satisfied),
         noted_ids: avaliation_ids_with_note
       )
     end
@@ -80,7 +87,25 @@ class AvaliationStepFillStatus
     { complete: complete, started: started }
   end
 
-  private_class_method :groups_for, :column_state
+  # A view sozinha marca a avaliação completa quando não existe linha incompleta.
+  # Aluno que cursou a etapa e não tem nota (sem linha, ou fora do dia da prova)
+  # deixa o grupo incompleto mesmo que a view diga o contrário.
+  def self.complete_ids_for(avaliations:, instrument_test_ids:, coverage:, satisfied_pairs:, view_complete_ids:)
+    view_complete_ids = view_complete_ids.to_set
+    groups_for(avaliations, instrument_test_ids).each_with_object(Set.new) do |group, complete|
+      ids = group.map(&:id)
+      covered = coverage.group_covered?(ids, satisfied_pairs)
+      next if covered == false
+
+      if covered.nil?
+        ids.each { |id| complete << id if view_complete_ids.include?(id) }
+      elsif ids.any? { |id| view_complete_ids.include?(id) }
+        complete << ids.first
+      end
+    end
+  end
+
+  private_class_method :groups_for, :column_state, :complete_ids_for
 
   private
 
@@ -131,6 +156,17 @@ class AvaliationStepFillStatus
     return @test_setting_by_step[step.id] if @test_setting_by_step.key?(step.id)
 
     @test_setting_by_step[step.id] = TestSettingFetcher.current(classroom, step, discipline: discipline)
+  end
+
+  def complete_ids_for(avaliations, instrument_test_ids, coverage, satisfied)
+    self.class.send(
+      :complete_ids_for,
+      avaliations: avaliations,
+      instrument_test_ids: instrument_test_ids,
+      coverage: coverage,
+      satisfied_pairs: satisfied,
+      view_complete_ids: complete_avaliation_ids
+    )
   end
 
   def complete_avaliation_ids

@@ -75,6 +75,9 @@ RSpec.describe AvaliationsController, type: :controller do
       expect(response.body).to include(I18n.t('avaliations.by_step.fill_status.not_started'))
       expect(response.body).to include('exam_record_report_form[school_calendar_classroom_step_id]')
       expect(response.body).to include('exam_record_report_form[classroom_id]')
+      expect(response.body).to include('exam_record_report_form[report_type]')
+      expect(response.body).to include('all_steps_averages')
+      expect(response.body).to include(I18n.t('avaliations.by_step.all_steps_report_button'))
       expect(response.body).not_to include('exam_record_report_form[school_calendar_step_id]')
     end
 

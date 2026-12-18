@@ -82,18 +82,65 @@ class PendingRecordsAvaliationsSummary
     Discipline.where(id: ids, disregard_for_progression: true).pluck(:id).to_set
   end
 
+  # A view deixa de fora aluno sem linha de nota e aluno que cursou a etapa
+  # fora do dia da avaliação. A tela de lote mostra esses campos em branco.
   def count_students_without_note_by_discipline(discipline_ids)
-    DailyNoteStudent
-      .active
-      .where(note: nil, transfer_note_id: nil)
-      .joins(daily_note: [:avaliation, :daily_note_status])
-      .merge(DailyNote.by_classroom_id(@classroom.id))
-      .merge(Avaliation.by_discipline_id(discipline_ids))
-      .merge(Avaliation.by_test_date_between(@start_date, @end_date))
-      .merge(DailyNoteStatus.by_status(DailyNoteStatuses::INCOMPLETE))
-      .group('avaliations.discipline_id')
-      .count('DISTINCT daily_note_students.student_id')
+    legacy = legacy_student_ids_by_discipline(discipline_ids)
+    missing = required_students_missing_note_by_discipline(discipline_ids)
+
+    discipline_ids.each_with_object({}) do |discipline_id, acc|
+      ids = values_for(legacy, discipline_id) + values_for(missing, discipline_id)
+      acc[discipline_id] = ids.uniq.size
+    end
   end
+
+  def values_for(grouped, discipline_id)
+    grouped.fetch(discipline_id) { grouped[discipline_id.to_i] } || []
+  end
+
+  def legacy_student_ids_by_discipline(discipline_ids)
+    rows = DailyNoteStudent
+           .active
+           .where(note: nil, transfer_note_id: nil)
+           .joins(daily_note: [:avaliation, :daily_note_status])
+           .merge(DailyNote.by_classroom_id(@classroom.id))
+           .merge(Avaliation.by_discipline_id(discipline_ids))
+           .merge(Avaliation.by_test_date_between(@start_date, @end_date))
+           .merge(DailyNoteStatus.by_status(DailyNoteStatuses::INCOMPLETE))
+           .distinct
+           .pluck('avaliations.discipline_id', 'daily_note_students.student_id')
+
+    rows.each_with_object({}) do |(discipline_id, student_id), acc|
+      acc[discipline_id] ||= []
+      acc[discipline_id] << student_id
+    end
+  end
+
+  def required_students_missing_note_by_discipline(discipline_ids)
+    step = StepWindow.new(@start_date, @end_date)
+    avaliations = Avaliation
+                  .by_classroom_id(@classroom.id)
+                  .by_discipline_id(discipline_ids)
+                  .by_test_date_between(@start_date, @end_date)
+                  .select(:id, :discipline_id, :test_setting_test_id)
+                  .to_a
+    satisfied = AvaliationBatchGrades::StepNoteCoverage.satisfied_pairs_for(avaliations.map(&:id))
+    by_discipline = avaliations.group_by(&:discipline_id)
+
+    discipline_ids.each_with_object({}) do |discipline_id, acc|
+      rows = values_for(by_discipline, discipline_id)
+      groups = rows.group_by { |row| row.test_setting_test_id || "avaliation-#{row.id}" }.values
+      groups = groups.map { |group| group.map(&:id) }
+      coverage = AvaliationBatchGrades::StepNoteCoverage.new(
+        classroom: @classroom,
+        discipline: discipline_id,
+        step: step
+      )
+      acc[discipline_id] = coverage.missing_student_ids(groups, satisfied)
+    end
+  end
+
+  StepWindow = Struct.new(:start_at, :end_at)
 
   # Nota preenchida ou nota de transferência: o lançamento da etapa já começou.
   def discipline_ids_with_launched_note(discipline_ids)

@@ -14,3 +14,16 @@
   margin: 4px 0 0;
   font-size: 12px;
 }
+
+.avaliations-by-step-index .avaliations-all-steps-report {
+  color: #3b9ff3;
+  background-color: #fff;
+  border-color: #3b9ff3;
+}
+
+.avaliations-by-step-index .avaliations-all-steps-report:hover,
+.avaliations-by-step-index .avaliations-all-steps-report:focus {
+  color: #fff;
+  background-color: #3b9ff3;
+  border-color: #3292e2;
+}

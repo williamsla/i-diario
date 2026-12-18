@@ -51,6 +51,7 @@ pt-BR:
         progress: '%{complete} de %{total} avaliações completas'
       fill_button: 'Preencher / Editar'
       fill_button_blocked: 'Lançamentos a partir de %{date}'
+      all_steps_report_button: 'Média geral'
       no_steps: 'Nenhuma etapa encontrada para esta turma.'
       classroom_label: 'Turma'
       invalid_step: 'Etapa inválida ou não encontrada para esta turma.'

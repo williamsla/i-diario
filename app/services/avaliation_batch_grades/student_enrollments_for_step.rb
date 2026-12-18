@@ -52,7 +52,8 @@ module AvaliationBatchGrades
 
     def classroom_calendar_last_day
       calendar = StepsFetcher.new(classroom_record).school_calendar
-      calendar&.last_day || Date.new(classroom_record.year, 12, 31)
+      last_step = calendar.steps.reorder(start_at: :desc).first if calendar
+      last_step.try(:end_at).try(:to_date) || Date.new(classroom_record.year, 12, 31)
     end
 
     def classroom_first_day

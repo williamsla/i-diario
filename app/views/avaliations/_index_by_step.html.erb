@@ -1,7 +1,18 @@
 <div class="avaliations-by-step-index">
   <div class="well well-sm">
     <div class="clearfix">
-      <h4><%= t('avaliations.by_step.title') %></h4>
+      <h4 class="pull-left" style="margin-top: 6px;"><%= t('avaliations.by_step.title') %></h4>
+      <% if @classroom.present? && @steps_for_picker.present? %>
+        <%= form_tag exam_record_report_path, method: :post, target: '_blank', class: 'pull-right' do %>
+          <%= hidden_field_tag 'exam_record_report_form[unity_id]', @classroom.unity_id %>
+          <%= hidden_field_tag 'exam_record_report_form[classroom_id]', @classroom.id %>
+          <%= hidden_field_tag 'exam_record_report_form[discipline_id]', current_user_discipline&.id %>
+          <%= hidden_field_tag 'exam_record_report_form[report_type]', 'all_steps_averages' %>
+          <%= button_tag type: 'submit', class: 'btn avaliations-all-steps-report' do %>
+            <i class="fa fa-file-pdf-o"></i> <%= t('avaliations.by_step.all_steps_report_button') %>
+          <% end %>
+        <% end %>
+      <% end %>
     </div>
     <p class="text-muted"><%= t('avaliations.by_step.subtitle') %></p>
     <% if @classroom.present? %>

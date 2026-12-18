@@ -166,16 +166,29 @@ RSpec.describe AvaliationStepFillStatus, type: :service do
         record
       end
 
-      def persist_note(target_avaliation, note)
-        daily_note = DailyNote.new(avaliation_id: target_avaliation.id)
+      def persist_note(target_avaliation, note, target_student = student)
+        daily_note = DailyNote.find_or_initialize_by(avaliation_id: target_avaliation.id)
         daily_note.save(validate: false)
         DailyNoteStudent.new(
           daily_note_id: daily_note.id,
-          student_id: student.id,
+          student_id: target_student.id,
           note: note,
           active: true
         ).save(validate: false)
         daily_note
+      end
+
+      def enroll(target_student, joined_at:, left_at: '')
+        grade_link = ClassroomsGrade.find_by(classroom_id: classroom.id) ||
+                     create(:classrooms_grade, classroom: classroom)
+        enrollment = create(:student_enrollment, student: target_student)
+        create(
+          :student_enrollment_classroom,
+          classrooms_grade: grade_link,
+          student_enrollment: enrollment,
+          joined_at: joined_at,
+          left_at: left_at
+        )
       end
 
       it 'mantém a etapa sem lançamento e ignora outra disciplina' do
@@ -222,6 +235,58 @@ RSpec.describe AvaliationStepFillStatus, type: :service do
         expect(status.complete_count).to eq(1)
         expect(status.total_count).to eq(2)
         expect(status.label_class).to eq('label-warning')
+      end
+
+      it 'marca parcial quando o aluno da etapa não tem registro de nota' do
+        enrolled_student = create(:student)
+        enroll(enrolled_student, joined_at: Date.new(classroom.year, 1, 1))
+        avaliation = persist_avaliation(discipline, Date.new(classroom.year, 3, 15))
+        persist_note(avaliation, 8)
+
+        status = described_class.new(
+          classroom: classroom,
+          discipline: discipline,
+          steps: steps
+        ).by_step_id[steps.first.id]
+
+        expect(status.key).to eq(described_class::PARTIAL)
+        expect(status.complete_count).to eq(0)
+        expect(status.total_count).to eq(1)
+      end
+
+      it 'marca parcial quando o aluno entrou na etapa depois da avaliação e ficou sem nota' do
+        enroll(student, joined_at: Date.new(classroom.year, 1, 1))
+        late_student = create(:student)
+        enroll(late_student, joined_at: Date.new(classroom.year, 4, 20))
+        avaliation = persist_avaliation(discipline, Date.new(classroom.year, 3, 15))
+        persist_note(avaliation, 8, student)
+        persist_note(avaliation, nil, late_student)
+
+        status = described_class.new(
+          classroom: classroom,
+          discipline: discipline,
+          steps: steps
+        ).by_step_id[steps.first.id]
+
+        expect(status.key).to eq(described_class::PARTIAL)
+        expect(status.complete_count).to eq(0)
+      end
+
+      it 'não cobra nota de quem saiu antes da etapa' do
+        enroll(student, joined_at: Date.new(classroom.year, 1, 1))
+        left_student = create(:student)
+        enroll(left_student, joined_at: Date.new(classroom.year - 1, 2, 1), left_at: Date.new(classroom.year - 1, 6, 1))
+        avaliation = persist_avaliation(discipline, Date.new(classroom.year, 3, 15))
+        persist_note(avaliation, 8, student)
+
+        status = described_class.new(
+          classroom: classroom,
+          discipline: discipline,
+          steps: steps
+        ).by_step_id[steps.first.id]
+
+        expect(status.key).to eq(described_class::COMPLETE)
+        expect(status.complete_count).to eq(1)
       end
     end
   end

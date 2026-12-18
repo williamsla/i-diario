@@ -77,16 +77,6 @@ RSpec.describe PendingRecordsAvaliationsSummary, type: :service do
       ).apply!.first
     end
 
-    def enroll_student
-      classrooms_grade = create(:classrooms_grade, classroom: classroom)
-      create(
-        :student_enrollment_classroom,
-        classrooms_grade: classrooms_grade,
-        joined_at: Date.new(year, 1, 1),
-        left_at: ''
-      ).student_enrollment.student
-    end
-
     def launch_avaliation(notes_by_student)
       avaliation = build(
         :avaliation,
@@ -136,6 +126,50 @@ RSpec.describe PendingRecordsAvaliationsSummary, type: :service do
 
       expect(record[:students_without_note_status]).to eq(described_class::COMPLETE)
       expect(record[:students_without_note_count]).to eq(0)
+    end
+
+    it 'conta aluno enturmado que ainda não tem registro de nota' do
+      with_note = enroll_student
+      enroll_student
+      launch_avaliation(with_note => 8)
+
+      record = summarize
+
+      expect(record[:students_without_note_status]).to eq(described_class::PARTIAL)
+      expect(record[:students_without_note_count]).to eq(1)
+    end
+
+    it 'conta aluno que entrou na etapa depois da data da avaliação' do
+      with_note = enroll_student
+      late_student = enroll_student(joined_at: Date.new(year, 9, 1))
+      launch_avaliation(with_note => 8, late_student => nil)
+
+      record = summarize
+
+      expect(record[:students_without_note_status]).to eq(described_class::PARTIAL)
+      expect(record[:students_without_note_count]).to eq(1)
+    end
+
+    it 'não cobra nota de quem saiu antes da etapa' do
+      staying = enroll_student
+      enroll_student(joined_at: Date.new(year, 1, 1), left_at: Date.new(year, 3, 1))
+      launch_avaliation(staying => 8)
+
+      record = summarize
+
+      expect(record[:students_without_note_status]).to eq(described_class::COMPLETE)
+      expect(record[:students_without_note_count]).to eq(0)
+    end
+
+    def enroll_student(joined_at: Date.new(year, 1, 1), left_at: '')
+      classrooms_grade = ClassroomsGrade.find_by(classroom_id: classroom.id) ||
+                         create(:classrooms_grade, classroom: classroom)
+      create(
+        :student_enrollment_classroom,
+        classrooms_grade: classrooms_grade,
+        joined_at: joined_at,
+        left_at: left_at
+      ).student_enrollment.student
     end
   end
 end
