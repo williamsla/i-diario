@@ -167,25 +167,21 @@
     </div>
   <% end %>
 
-  <div class="widget-footer">
-    <div class="pull-left">
-      <%= link_to t('record_audit_trails.report.back'), record_audit_trails_path, class: 'btn btn-default' %>
-    </div>
-    <div class="pull-right">
-      <%= simple_form_for @record_audit_trail_form, url: record_audit_trails_report_path, method: :post, html: { class: 'form-inline' } do |f| %>
-        <%= f.hidden_field :unity_id %>
-        <%= f.hidden_field :classroom_id %>
-        <%= f.hidden_field :teacher_id %>
-        <%= f.hidden_field :discipline_id %>
-        <%= f.hidden_field :start_at %>
-        <%= f.hidden_field :end_at %>
-        <%= f.hidden_field :school_calendar_year %>
-        <% @record_audit_trail_form.selected_record_types.each do |type| %>
-          <%= hidden_field_tag 'record_audit_trail_form[record_types][]', type %>
-        <% end %>
-        <%= hidden_field_tag :export_pdf, 1 %>
-        <%= f.submit t('record_audit_trails.report.export_pdf'), class: 'btn btn-primary' %>
+  <div class="record-audit-trail-actions">
+    <%= link_to t('record_audit_trails.report.back'), record_audit_trails_path, class: 'btn btn-default' %>
+    <%= simple_form_for @record_audit_trail_form, url: record_audit_trails_report_path, method: :post, html: { class: 'form-inline record-audit-trail-export' } do |f| %>
+      <%= f.hidden_field :unity_id %>
+      <%= f.hidden_field :classroom_id %>
+      <%= f.hidden_field :teacher_id %>
+      <%= f.hidden_field :discipline_id %>
+      <%= f.hidden_field :start_at %>
+      <%= f.hidden_field :end_at %>
+      <%= f.hidden_field :school_calendar_year %>
+      <% @record_audit_trail_form.selected_record_types.each do |type| %>
+        <%= hidden_field_tag 'record_audit_trail_form[record_types][]', type %>
       <% end %>
-    </div>
+      <%= hidden_field_tag :export_pdf, 1 %>
+      <%= f.submit t('record_audit_trails.report.export_pdf'), class: 'btn btn-primary' %>
+    <% end %>
   </div>
 </div>

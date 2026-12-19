@@ -1,0 +1,25 @@
+/*
+ * A barra de ações do relatório não pode usar .widget-footer:
+ * a margem inferior negativa encosta o botão no page-footer e o clique não pega.
+ */
+.record-audit-trail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px -13px 28px;
+  padding: 12px 13px;
+  background-color: #f8f7f7;
+  border-top: 1px solid #e4e4e4;
+}
+
+.record-audit-trail-actions form,
+.record-audit-trail-actions .record-audit-trail-export,
+.record-audit-trail-actions .form-group,
+.record-audit-trail-actions .input {
+  margin: 0;
+}
+
+.record-audit-trail-actions .btn {
+  margin: 0;
+}
