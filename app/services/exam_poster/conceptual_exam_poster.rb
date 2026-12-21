@@ -13,12 +13,12 @@ module ExamPoster
                 discipline: discipline_id
               },
               request: {
-                etapa: @post_data.step.to_number,
+                etapa: conceptual_exam_discipline['etapa'] || @post_data.step.to_number,
                 resource: 'notas',
                 notas: {
                   classroom_id => {
                     student_id => {
-                      discipline_id => conceptual_exam_discipline
+                      discipline_id => { 'nota' => conceptual_exam_discipline['nota'] }
                     }
                   }
                 }
@@ -35,22 +35,35 @@ module ExamPoster
       classrooms.each do |classroom|
         next unless can_post?(classroom)
 
-        conceptual_exam_ids = ConceptualExam.joins(:student)
-                                            .by_classroom(classroom)
-                                            .by_unity(get_step(classroom).school_calendar.unity)
-                                            .by_step_id(classroom, get_step(classroom).id)
-                                            .pluck(:id)
+        conceptual_exams = ConceptualExam.joins(:student)
+                                         .by_classroom(classroom)
+                                         .by_unity(get_step(classroom).school_calendar.unity)
+        # Avaliação anual: o conceito fica na etapa em que o aluno entrou.
+        # O envio da etapa aberta precisa levar esses conceitos, cada um na sua etapa.
+        unless GeneralConfiguration.annual_conceptual_evaluation?
+          conceptual_exams = conceptual_exams.by_step_id(classroom, get_step(classroom).id)
+        end
+        conceptual_exam_ids = conceptual_exams.pluck(:id)
+        posting_step_number = get_step(classroom).to_number
         exempted_discipline_ids =
-          ExemptedDisciplinesInStep.discipline_ids(classroom.id, get_step(classroom).to_number)
+          ExemptedDisciplinesInStep.discipline_ids(classroom.id, posting_step_number)
         conceptual_exam_values = ConceptualExamValue.active
                                                     .includes(:conceptual_exam, :discipline)
                                                     .where(conceptual_exam_id: conceptual_exam_ids)
-                                                    .where.not(discipline_id: exempted_discipline_ids)
                                                     .where(discipline_id: discipline_ids)
                                                     .distinct
+        unless GeneralConfiguration.annual_conceptual_evaluation?
+          conceptual_exam_values = conceptual_exam_values.where.not(discipline_id: exempted_discipline_ids)
+        end
 
         conceptual_exam_values.each do |conceptual_exam_value|
           conceptual_exam = conceptual_exam_value.conceptual_exam
+          exam_step_number = conceptual_exam.step_number || posting_step_number
+
+          if GeneralConfiguration.annual_conceptual_evaluation?
+            exempted_on_exam_step = ExemptedDisciplinesInStep.discipline_ids(classroom.id, exam_step_number)
+            next if exempted_on_exam_step.include?(conceptual_exam_value.discipline_id)
+          end
 
           next unless not_posted?({ classroom: classroom, student: conceptual_exam.student, discipline: conceptual_exam_value.discipline })[:conceptual_exam]
 
@@ -67,6 +80,7 @@ module ExamPoster
           discipline_api_code = conceptual_exam_value.discipline.api_code
 
           params[classroom_api_code][student_api_code][discipline_api_code]['nota'] = conceptual_exam_value.value
+          params[classroom_api_code][student_api_code][discipline_api_code]['etapa'] = exam_step_number
         end
       end
 

@@ -315,6 +315,66 @@ RSpec.describe ExamPoster::ConceptualExamPoster do
     end
   end
 
+  context 'when annual conceptual evaluation is enabled' do
+    let!(:classroom) {
+      create(
+        :classroom,
+        :with_classroom_semester_steps,
+        :score_type_concept
+      )
+    }
+    let!(:exam_posting) {
+      create(
+        :ieducar_api_exam_posting,
+        school_calendar_classroom_step: classroom.calendar.classroom_steps.second,
+        teacher: classroom.teacher_discipline_classrooms.first.teacher
+      )
+    }
+
+    around do |example|
+      configuration = GeneralConfiguration.current
+      previous = configuration.annual_conceptual_evaluation
+      configuration.update!(annual_conceptual_evaluation: true)
+      example.run
+      configuration.update!(annual_conceptual_evaluation: previous)
+    end
+
+    it 'enqueues the concept recorded on the student entry step' do
+      subject.post!
+
+      request = {
+        info: {
+          classroom: classroom.api_code,
+          student: conceptual_exam.student.api_code,
+          discipline: discipline.api_code
+        },
+        request: {
+          etapa: conceptual_exam.step_number,
+          resource: 'notas',
+          notas: {
+            classroom.api_code => {
+              conceptual_exam.student.api_code => {
+                discipline.api_code => {
+                  nota: conceptual_exam.conceptual_exam_values.first.value.to_s
+                }
+              }
+            }
+          }
+        }
+      }
+
+      expect(conceptual_exam.step_number).not_to eq(exam_posting.step.to_number)
+      expect(Ieducar::SendPostWorker).to have_enqueued_sidekiq_job(
+        Entity.first.id,
+        exam_posting.id,
+        request[:request],
+        request[:info],
+        "critical",
+        0
+      )
+    end
+  end
+
   context 'when discipline is exempted' do
     let!(:classroom) {
       create(
