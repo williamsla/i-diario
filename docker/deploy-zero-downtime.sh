@@ -12,6 +12,7 @@
 # `sed -i` + `docker restart` derruba a porta publicada por alguns segundos.
 # O container antigo só recebe SIGTERM depois que os workers velhos do Nginx
 # terminam os pedidos que já tinham aceitado.
+# No fim, instala idiario-post-avaliations.service e religa o envio no slot novo.
 
 set -euo pipefail
 
@@ -106,6 +107,55 @@ nginx_worker_alive() {
       *) exit 1 ;;
     esac
   ' sh "$1" 2>/dev/null
+}
+
+run_root() {
+  if [ "$(id -u)" -eq 0 ]; then
+    "$@"
+  else
+    sudo "$@"
+  fi
+}
+
+# Instala o watcher que mata o envio quando o container morre e sobe de novo
+# quando o slot ativo volta. O unit do repositório usa /var/www/idiario;
+# aqui o caminho é o diretório real deste deploy.
+install_post_avaliations_service() {
+  local unit_src="$PROJECT_DIR/docker/idiario-post-avaliations.service"
+  local unit_dst="/etc/systemd/system/idiario-post-avaliations.service"
+  local watch_script="$PROJECT_DIR/script/post_avaliations_watch.sh"
+  local tmp
+
+  if ! command -v systemctl >/dev/null 2>&1; then
+    echo "  AVISO: systemctl não encontrado. O watcher do envio não foi instalado."
+    return 1
+  fi
+
+  if [ ! -f "$unit_src" ] || [ ! -f "$watch_script" ]; then
+    echo "  AVISO: unit ou script do watcher não encontrado."
+    return 1
+  fi
+
+  chmod +x "$watch_script" "$PROJECT_DIR/script/post_avaliations_start.sh" || true
+
+  tmp="$(mktemp)"
+  sed "s|/var/www/idiario|${PROJECT_DIR}|g" "$unit_src" > "$tmp"
+
+  if ! run_root cp "$tmp" "$unit_dst"; then
+    rm -f "$tmp"
+    echo "  AVISO: sem permissão para instalar $unit_dst."
+    return 1
+  fi
+  rm -f "$tmp"
+
+  if ! run_root systemctl daemon-reload \
+    || ! run_root systemctl enable idiario-post-avaliations.service \
+    || ! run_root systemctl restart idiario-post-avaliations.service; then
+    echo "  AVISO: o unit foi copiado, mas o systemd não ativou o serviço."
+    return 1
+  fi
+
+  echo "  idiario-post-avaliations.service instalado e em execução."
 }
 
 # proxy_read_timeout do nginx.conf é 300s. Passou disso, o próprio Nginx
@@ -212,6 +262,20 @@ wait_old_nginx_workers 310 $OLD_NGINX_WORKER_PIDS
 docker stop --time 300 "$OLD_CONTAINER" && docker rm "$OLD_CONTAINER" 2>/dev/null || true
 
 TAG="$NEW_TAG" $COMPOSE up -d --no-deps sidekiq
+
+echo ""
+echo "==> Instalando o serviço do envio automático de avaliações..."
+install_post_avaliations_service \
+  || echo "  AVISO: o serviço idiario-post-avaliations não ficou ativo."
+
+echo ""
+echo "==> Reiniciando envio automático de avaliações em $NEW_SLOT..."
+if [ -x "$PROJECT_DIR/script/post_avaliations_start.sh" ]; then
+  COMPOSE_SERVICE="$NEW_SLOT" "$PROJECT_DIR/script/post_avaliations_start.sh" \
+    || echo "  AVISO: o envio automático não reiniciou. Rode script/post_avaliations_start.sh."
+else
+  echo "  AVISO: script/post_avaliations_start.sh não encontrado."
+fi
 
 echo ""
 echo "==> Deploy concluído! Ativo: $NEW_SLOT (tag: $NEW_TAG)"

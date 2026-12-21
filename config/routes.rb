@@ -507,6 +507,7 @@ Rails.application.routes.draw do
       as: 'attendance_record_report_by_students_report'
 
     get '/reports/user_access_reports', to: 'user_access_reports#index', as: 'user_access_reports'
+    get '/reports/exam_posting_pending_reports', to: 'exam_posting_pending_reports#index', as: 'exam_posting_pending_reports'
 
     get '/reports/record_audit_trails', to: 'record_audit_trails#form', as: 'record_audit_trails'
     post '/reports/record_audit_trails', to: 'record_audit_trails#report', as: 'record_audit_trails_report'

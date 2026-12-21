@@ -4,7 +4,9 @@
 # Pré-requisito: stack em execução
 #   docker compose -f docker-compose.production.yml --env-file .env.production up -d
 #
-# Cron (a cada hora):
+# O watcher (script/post_avaliations_watch.sh) inicia o envio quando o container ativo sobe
+# e encerra o envio quando esse container morre.
+# Cron de segurança (a cada hora):
 #   0 * * * * TZ=America/Sao_Paulo /var/www/idiario/script/post_avaliations_start.sh >> /var/www/idiario/log/post_avaliations_cron.log 2>&1
 #
 # Domínios: config/post_avaliations_domains
@@ -18,9 +20,11 @@ cd "$ROOT_DIR"
 
 COMPOSE="${COMPOSE:-docker compose -f docker-compose.production.yml --env-file .env.production}"
 
-# Default (será resolvido dinamicamente)
-COMPOSE_SERVICE="${COMPOSE_SERVICE:-app-blue}"
-CONTAINER_NAME="${CONTAINER_NAME:-idiario-app-blue}"
+# Se COMPOSE_SERVICE vier preenchido, o chamador escolhe o slot.
+# Sem isso, o envio segue o container que o Nginx está usando.
+REQUESTED_SERVICE="${COMPOSE_SERVICE:-}"
+COMPOSE_SERVICE=""
+CONTAINER_NAME=""
 
 LOG_DIR="${LOG_DIR:-$ROOT_DIR/log/post_avaliations}"
 LOCK_DIR="${LOCK_DIR:-$ROOT_DIR/tmp/post_avaliations_locks}"
@@ -33,16 +37,38 @@ log() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') $*"
 }
 
-# 🔹 Resolve automaticamente qual container está ativo (blue/green)
+active_slot() {
+  local slot=""
+
+  if docker ps --format '{{.Names}}' | grep -qx "idiario-nginx-prod"; then
+    slot="$(docker exec idiario-nginx-prod grep -oE 'app-(blue|green)' /etc/nginx/conf.d/default.conf | head -1 || true)"
+  fi
+
+  if [[ -z "$slot" && -f "$ROOT_DIR/docker/nginx.conf" ]]; then
+    slot="$(grep -oE 'app-(blue|green)' "$ROOT_DIR/docker/nginx.conf" | head -1 || true)"
+  fi
+
+  printf '%s' "$slot"
+}
+
+# Usa o slot pedido pelo deploy/watcher. Sem pedido, usa o slot ativo do Nginx.
 resolve_container() {
-  if docker ps --format '{{.Names}}' | grep -qx "idiario-app-blue"; then
-    CONTAINER_NAME="idiario-app-blue"
-    COMPOSE_SERVICE="app-blue"
-  elif docker ps --format '{{.Names}}' | grep -qx "idiario-app-green"; then
-    CONTAINER_NAME="idiario-app-green"
-    COMPOSE_SERVICE="app-green"
-  else
-    log "[ERRO] Nenhum container disponível (blue/green)."
+  local slot="$REQUESTED_SERVICE"
+
+  if [[ -z "$slot" ]]; then
+    slot="$(active_slot)"
+  fi
+
+  if [[ "$slot" != "app-blue" && "$slot" != "app-green" ]]; then
+    log "[ERRO] Não foi possível identificar o slot ativo (blue/green)."
+    exit 1
+  fi
+
+  COMPOSE_SERVICE="$slot"
+  CONTAINER_NAME="idiario-${slot}"
+
+  if ! docker ps --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
+    log "[ERRO] Container ${CONTAINER_NAME} não está em execução."
     log "[ERRO] Suba o stack: docker compose -f docker-compose.production.yml --env-file .env.production up -d"
     exit 1
   fi

@@ -91,7 +91,8 @@ class FeaturesAccessLevels
       :unities,
       :terms_dictionaries,
       :translations,
-      :school_calendar_posting_dates
+      :school_calendar_posting_dates,
+      :exam_posting_pending_reports
     ]
   end
 end

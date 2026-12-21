@@ -1,0 +1,18 @@
+[Unit]
+Description=i-Diario envio automatico de avaliacoes
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/var/www/idiario
+ExecStart=/var/www/idiario/script/post_avaliations_watch.sh
+Restart=always
+RestartSec=5
+Environment=TZ=America/Sao_Paulo
+Environment=IDIARIO_ROOT=/var/www/idiario
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -62,6 +62,7 @@ class Features < EnumerateIt::Base
                    :teacher_absences,
                    :record_audit_trails,
                    :user_access_reports,
+                   :exam_posting_pending_reports,
                    :aee_case_studies,
                    :aee_individual_plans,
                    :aee_attendance_records

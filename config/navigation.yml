@@ -282,6 +282,9 @@ navigation:
         - menu:
             type: "user_access_reports"
             path: "user_access_reports_path"
+        - menu:
+            type: "exam_posting_pending_reports"
+            path: "exam_posting_pending_reports_path"
 
   - menu:
       type: "ieducar_api_exam_postings"

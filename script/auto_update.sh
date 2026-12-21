@@ -178,22 +178,27 @@ if [ -f tmp/auto_post_desc.pid ]; then
   rm -f tmp/auto_post_desc.pid
 fi
 
-# Para processos que contenham 'post_avaliations' no comando
-echo "Verificando processos com 'post_avaliations'..."
-PIDS=$(pgrep -f post_avaliations || true)
+# Mata o envio em si e preserva o watcher, que religa o envio quando o container volta.
+echo "Verificando processos com 'post_avaliations:init'..."
+PIDS=$(pgrep -f 'post_avaliations:init' || true)
 if [ -n "$PIDS" ]; then
   echo "Matando processos: $PIDS"
   kill -9 $PIDS
 else
-  echo "Nenhum processo 'post_avaliations' encontrado."
+  echo "Nenhum processo 'post_avaliations:init' encontrado."
 fi
 
 echo "===> INICIANDO SERVIÇO de envio automático de avaliações"
-systemctl restart auto_post_asc.service
+if systemctl list-unit-files idiario-post-avaliations.service >/dev/null 2>&1 \
+  && systemctl cat idiario-post-avaliations.service >/dev/null 2>&1; then
+  systemctl restart idiario-post-avaliations.service
+else
+  systemctl restart auto_post_asc.service
 
-# Verifica se o serviço está em execução antes de reiniciar o processo DESC
-if systemctl is-active --quiet auto_post_desc.service; then
-  systemctl restart auto_post_desc.service
+  # Verifica se o serviço está em execução antes de reiniciar o processo DESC
+  if systemctl is-active --quiet auto_post_desc.service; then
+    systemctl restart auto_post_desc.service
+  fi
 fi
 
 

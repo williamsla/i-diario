@@ -1,0 +1,18 @@
+pt-BR:
+  exam_posting_pending_reports:
+    index:
+      help: "Pendências de envio ao i-Educar no ano letivo %{year}. A lista mostra, por escola, o professor, o que falta enviar, a última alteração, a data do último envio concluído e a situação de erro."
+      school: "Escola"
+      all_schools: "Todas as escolas"
+      only_errors: "Filtro"
+      only_errors_label: "Somente com erro"
+      submit: "Consultar"
+      empty: "Nenhuma pendência de envio encontrada para os filtros selecionados."
+      teacher: "Professor"
+      step: "Etapa"
+      step_number: "%{number}ª"
+      pending_item: "Falta enviar"
+      last_change: "Última alteração"
+      last_post: "Último envio"
+      error_situation: "Situação de erro"
+      never_posted: "Nunca enviado"
