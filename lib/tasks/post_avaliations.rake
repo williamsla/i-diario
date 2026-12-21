@@ -241,19 +241,21 @@ namespace :post_avaliations do
                         
                         
                         # verificando se o worker finalizou antes de enviar a próxima etapa
-                        count=0
+                        waited = 0
+                        max_wait = 30.minutes
 
                         loop do
                           time_sleep = 30.seconds
                           puts "\t\t\t aguardando #{time_sleep} segundos até o posting id #{posting_id} finalizar"                      
                           sleep(time_sleep)
+                          waited += time_sleep
 
                           posting = IeducarApiExamPosting.find(posting_id)
                           
                           if posting.status != ApiSynchronizationStatus::STARTED
                             do_break_teacher_loop = false # deve seguir para os proximos envios do professor
                             break 
-                          elsif count == 10 # tempo equivalente a 5 minutos
+                          elsif waited >= max_wait
                             do_break_teacher_loop = true # deve abandonar o loop do professor
 
                             posting.add_error!(
@@ -264,8 +266,6 @@ namespace :post_avaliations do
 
                             break
                           end
-                          
-                          count=count+1
                         end
                     end
                   end                
