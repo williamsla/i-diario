@@ -205,5 +205,31 @@ RSpec.describe ExamStepAverageReport, type: :report do
       expect(text).to include('Cursando')
       expect(text).not_to include('Aprovado')
     end
+
+    it 'mostra a situação da disciplina vinda do i-educar' do
+      allow_any_instance_of(StudentAverageCalculator).to receive(:calculate).and_return(8.0)
+      classroom = classroom_with_steps
+      enrollment = enroll(classroom, StudentEnrollmentStatus::STUDYING)
+      enrollment.update!(api_code: '99')
+      allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Em exame')
+
+      text = pdf_text(build_report(classroom, discipline, [enrollment]))
+
+      expect(text).to include('Em exame')
+      expect(text).not_to include('Cursando')
+    end
+
+    it 'mostra transferido na escola em que a matrícula foi encerrada' do
+      allow_any_instance_of(StudentAverageCalculator).to receive(:calculate).and_return(8.0)
+      classroom = classroom_with_steps
+      enrollment = enroll(classroom, StudentEnrollmentStatus::TRANSFERRED)
+      enrollment.update!(api_code: '99')
+      allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Transferido')
+
+      text = pdf_text(build_report(classroom, discipline, [enrollment]))
+
+      expect(text).to include('Transferido')
+      expect(text).not_to include('Cursando')
+    end
   end
 end

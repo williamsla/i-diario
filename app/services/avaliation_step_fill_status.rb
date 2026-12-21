@@ -6,6 +6,7 @@ require 'set'
 # - not_started: nenhuma avaliação da etapa foi preenchida
 # - partial: há nota lançada, mas ainda falta avaliação ou aluno
 # - complete: toda avaliação esperada está completa
+# Aluno que saiu dentro da etapa não deixa a etapa parcial com nota em branco.
 #
 # No somatório, o esperado são os instrumentos da configuração.
 # Na média aritmética ou no somatório com pesos, o esperado são as

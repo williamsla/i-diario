@@ -372,6 +372,42 @@ RSpec.describe AvaliationStepFillStatus, type: :service do
         expect(status.key).to eq(described_class::COMPLETE)
         expect(status.complete_count).to eq(1)
       end
+
+      it 'não deixa a etapa parcial quando o aluno pendente saiu no meio da etapa' do
+        enroll(student, joined_at: Date.new(classroom.year, 1, 1))
+        transferred = create(:student)
+        enroll(transferred, joined_at: Date.new(classroom.year, 1, 1), left_at: Date.new(classroom.year, 4, 20))
+        avaliation = persist_avaliation(discipline, Date.new(classroom.year, 3, 15))
+        persist_note(avaliation, 8, student)
+        persist_note(avaliation, nil, transferred)
+
+        status = described_class.new(
+          classroom: classroom,
+          discipline: discipline,
+          steps: steps
+        ).by_step_id[steps.first.id]
+
+        expect(status.key).to eq(described_class::COMPLETE)
+        expect(status.complete_count).to eq(1)
+      end
+
+      it 'ainda cobra nota em branco de quem saiu depois da etapa' do
+        enroll(student, joined_at: Date.new(classroom.year, 1, 1))
+        left_after = create(:student)
+        enroll(left_after, joined_at: Date.new(classroom.year, 1, 1), left_at: Date.new(classroom.year, 7, 15))
+        avaliation = persist_avaliation(discipline, Date.new(classroom.year, 3, 15))
+        persist_note(avaliation, 8, student)
+        persist_note(avaliation, nil, left_after)
+
+        status = described_class.new(
+          classroom: classroom,
+          discipline: discipline,
+          steps: steps
+        ).by_step_id[steps.first.id]
+
+        expect(status.key).to eq(described_class::PARTIAL)
+        expect(status.complete_count).to eq(0)
+      end
     end
   end
 end

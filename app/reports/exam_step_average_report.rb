@@ -159,7 +159,7 @@ class ExamStepAverageReport < BaseReport
                                                             final_recovery
                                                           )
                                                         end
-      students[student_enrollment.id][:status] = enrollment_status_label(
+      students[student_enrollment.id][:status] = discipline_situation_label(
         student_enrollment,
         students[student_enrollment.id][:final_average],
         final_recovery,
@@ -202,7 +202,7 @@ class ExamStepAverageReport < BaseReport
                        'Rec = Recuperação parcial da etapa'
                      end
 
-    "Legendas: #{recovery_label} | Situação da disciplina pela média final"
+    "Legendas: #{recovery_label} | Situação da disciplina na matrícula da escola"
   end
 
   # Recuperação semestral: a nota da recuperação compõe a média das etapas do semestre,
@@ -245,7 +245,7 @@ class ExamStepAverageReport < BaseReport
         dependence: false,
         cells: semestral_score_cells(step_scores, summary, groups, uses_conceptual, promotion_average) + [
           make_cell(
-            content: enrollment_status_label(
+            content: discipline_situation_label(
               student_enrollment,
               summary[:final_average],
               final_recovery,
@@ -734,6 +734,24 @@ class ExamStepAverageReport < BaseReport
         scores
       end
     end
+  end
+
+  # A situação vem do i-educar, na matrícula desta escola. Transferência,
+  # remanejamento e as demais saídas já chegam nessa consulta. Sem resposta,
+  # o diário mantém o cálculo local para a coluna não sair em branco.
+  def discipline_situation_label(student_enrollment, final_average, final_recovery, uses_conceptual)
+    from_ieducar = discipline_situations[student_enrollment.api_code.to_s].to_s
+    return from_ieducar if from_ieducar.present?
+
+    enrollment_status_label(student_enrollment, final_average, final_recovery, uses_conceptual)
+  end
+
+  def discipline_situations
+    @discipline_situations ||= StudentDisciplineSituationFromIeducarFetcher.by_enrollment(
+      classroom,
+      discipline,
+      @students_enrollments
+    )
   end
 
   # Situação da disciplina. Transferência, abandono, óbito, conselho e falta

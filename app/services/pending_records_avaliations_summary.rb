@@ -1,7 +1,8 @@
 class PendingRecordsAvaliationsSummary
   # not_started: sem avaliação na etapa, ou avaliação cadastrada com todas as notas em branco
-  # partial: já existe nota lançada e ainda há aluno sem nota
-  # complete: todos os alunos da etapa estão com nota
+  # partial: já existe nota lançada e ainda há aluno da etapa sem nota
+  # complete: todos os alunos cobrados da etapa estão com nota
+  # Quem saiu dentro da etapa não entra na conta quando a nota ficou em branco.
   NOT_STARTED = 'not_started'
   PARTIAL = 'partial'
   COMPLETE = 'complete'
@@ -82,7 +83,8 @@ class PendingRecordsAvaliationsSummary
     Discipline.where(id: ids, disregard_for_progression: true).pluck(:id).to_set
   end
 
-  # A referência é quem a tela de lançamento numérico cobra.
+  # A referência é quem cursou a etapa e ainda precisa de nota.
+  # Quem saiu dentro da etapa não segura o parcial com avaliação em branco.
   # A view daily_note_statuses ainda vê linha em branco de aluno que saiu
   # dessa lista: enturmação antiga, fora da etapa, ou série sem nota
   # numérica na turma multisseriada. Isso inflava o "parcial".

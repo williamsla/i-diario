@@ -6,6 +6,7 @@ module AvaliationBatchGrades
   # Alunos que a tela de lote mostra com campo editável cursaram a etapa
   # e precisam de nota. A view daily_note_statuses não vê quem ainda não
   # tem linha gravada, nem quem entrou ou saiu fora do dia da avaliação.
+  # Quem saiu dentro da etapa não segura a pendência com nota em branco.
   class StepNoteCoverage
     include StudentEnrollmentsForStep
 
@@ -25,14 +26,15 @@ module AvaliationBatchGrades
 
     # nil: não há aluno obrigatório e o chamador segue a view.
     # true/false: todo aluno que cursou a etapa tem nota, transferência ou isenção
-    # em alguma avaliação do grupo.
+    # em alguma avaliação do grupo. Saída dentro da etapa dispensa a nota em branco.
     def group_covered?(avaliation_ids, satisfied_pairs)
       required = required_student_ids
       return nil if required.empty?
 
       ids = Array(avaliation_ids)
       required.all? { |student_id|
-        ids.any? { |avaliation_id| satisfied_pairs.include?([avaliation_id, student_id]) }
+        student_left_during_step?(student_id) ||
+          ids.any? { |avaliation_id| satisfied_pairs.include?([avaliation_id, student_id]) }
       }
     end
 
@@ -41,9 +43,10 @@ module AvaliationBatchGrades
       return [] if required.empty?
 
       group_ids = Array(groups)
-      return required if group_ids.empty?
+      pending = required.reject { |student_id| student_left_during_step?(student_id) }
+      return pending if group_ids.empty?
 
-      required.select { |student_id|
+      pending.select { |student_id|
         group_ids.any? { |avaliation_ids|
           Array(avaliation_ids).none? { |avaliation_id|
             satisfied_pairs.include?([avaliation_id, student_id])
@@ -79,5 +82,19 @@ module AvaliationBatchGrades
     private
 
     attr_reader :classroom, :discipline, :step
+
+    def student_left_during_step?(student_id)
+      left_at = student_left_at(student_id)
+      return false if left_at.blank?
+
+      (step.start_at.to_date..step.end_at.to_date).cover?(left_at)
+    end
+
+    def student_left_at(student_id)
+      enrollment = batch_student_enrollments.find { |item| item.student_id == student_id }
+      return if enrollment.blank?
+
+      batch_student_left_at(enrollment)
+    end
   end
 end

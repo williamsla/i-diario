@@ -210,6 +210,28 @@ RSpec.describe PendingRecordsAvaliationsSummary, type: :service do
       expect(record[:students_without_note_count]).to eq(0)
     end
 
+    it 'não conta aluno pendente que saiu no meio da etapa' do
+      staying = enroll_student
+      transferred = enroll_student(joined_at: Date.new(year, 1, 1), left_at: Date.new(year, 9, 15))
+      launch_avaliation(staying => 8, transferred => nil)
+
+      record = summarize
+
+      expect(record[:students_without_note_status]).to eq(described_class::COMPLETE)
+      expect(record[:students_without_note_count]).to eq(0)
+    end
+
+    it 'conta aluno que saiu depois da etapa e ficou sem nota' do
+      staying = enroll_student
+      left_after = enroll_student(joined_at: Date.new(year, 1, 1), left_at: Date.new(year + 1, 1, 10))
+      launch_avaliation(staying => 8, left_after => nil)
+
+      record = summarize
+
+      expect(record[:students_without_note_status]).to eq(described_class::PARTIAL)
+      expect(record[:students_without_note_count]).to eq(1)
+    end
+
     def enroll_student(joined_at: Date.new(year, 1, 1), left_at: '')
       classrooms_grade = ClassroomsGrade.find_by(classroom_id: classroom.id) ||
                          create(:classrooms_grade, classroom: classroom)
