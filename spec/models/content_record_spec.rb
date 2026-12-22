@@ -90,5 +90,14 @@ RSpec.describe ContentRecord, type: :model do
         expect(subject).to_not validate_presence_of(:daily_activities_record)
       end
     end
+
+    it 'allows a blank student on AEE classrooms' do
+      allow(AeeDetectable).to receive(:classroom_aee?).and_return(true)
+      subject.student = nil
+
+      subject.valid?
+
+      expect(subject.errors[:student_id]).to be_blank
+    end
   end
 end
