@@ -29,16 +29,7 @@ module AvaliationBatchGrades
     end
 
     def student_enrollments_by_date_range(start_at, end_at)
-      listed = Array(
-        StudentEnrollmentsList.new(
-          classroom: classroom,
-          discipline: discipline,
-          start_at: start_at,
-          end_at: end_at,
-          score_type: StudentEnrollmentScoreTypeFilters::NUMERIC,
-          search_type: :by_date_range
-        ).student_enrollments
-      )
+      listed = Array(listed_student_enrollments(start_at, end_at))
       # Saída em branco com enturmação seguinte não deve manter o aluno nas etapas
       # posteriores. A listagem padrão trata left_at vazio como "ainda na turma".
       listed = listed.reject { |enrollment| relocated_without_exit_date?(enrollment, start_at) }
@@ -51,12 +42,18 @@ module AvaliationBatchGrades
     end
 
     def classroom_calendar_last_day
-      calendar = StepsFetcher.new(classroom_record).school_calendar
-      last_step = calendar.steps.reorder(start_at: :desc).first if calendar
-      last_step.try(:end_at).try(:to_date) || Date.new(classroom_record.year, 12, 31)
+      return enrollment_cache.classroom_calendar_last_day if enrollment_cache
+
+      @classroom_calendar_last_day ||= begin
+        calendar = StepsFetcher.new(classroom_record).school_calendar
+        last_step = calendar.steps.reorder(start_at: :desc).first if calendar
+        last_step.try(:end_at).try(:to_date) || Date.new(classroom_record.year, 12, 31)
+      end
     end
 
     def classroom_first_day
+      return enrollment_cache.classroom_first_day if enrollment_cache
+
       @classroom_first_day ||= begin
         first_step = StepsFetcher.new(classroom_record).steps.first
         (first_step && first_step.start_at.to_date) || Date.new(classroom_record.year, 1, 1)
@@ -64,7 +61,9 @@ module AvaliationBatchGrades
     end
 
     def classroom_record
-      classroom.is_a?(Classroom) ? classroom : Classroom.find(classroom)
+      return enrollment_cache.classroom_record if enrollment_cache
+
+      @classroom_record ||= classroom.is_a?(Classroom) ? classroom : Classroom.find(classroom)
     end
 
     def student_active_in_step?(student_enrollment)
@@ -111,26 +110,33 @@ module AvaliationBatchGrades
 
     def classroom_enrollment_classrooms
       @classroom_enrollment_classrooms ||= begin
-        linked = StudentEnrollmentClassroom
-          .by_classroom(classroom_id)
-          .joins(student_enrollment: :student)
-          .merge(StudentEnrollment.kept)
-          .by_discipline(discipline_id)
-          .includes(:classrooms_grade, student_enrollment: :student)
-          .to_a
-
-        unlinked = if classroom_api_code.present?
-          StudentEnrollmentClassroom
-            .where(classroom_code: classroom_api_code, classrooms_grade_id: nil)
-            .joins(student_enrollment: :student)
-            .by_discipline(discipline_id)
-            .includes(student_enrollment: :student)
-            .to_a
+        secs = if enrollment_cache
+          enrollment_cache.enrollment_classrooms.select { |sec| enrollment_classroom_for_discipline?(sec) }
         else
-          []
+          linked = StudentEnrollmentClassroom
+            .by_classroom(classroom_id)
+            .joins(student_enrollment: :student)
+            .merge(StudentEnrollment.kept)
+            .by_discipline(discipline_id)
+            .includes(:classrooms_grade, student_enrollment: [:student, :dependences])
+            .to_a
+
+          unlinked = if classroom_api_code.present?
+            StudentEnrollmentClassroom
+              .where(classroom_code: classroom_api_code, classrooms_grade_id: nil)
+              .joins(student_enrollment: :student)
+              .by_discipline(discipline_id)
+              .includes(student_enrollment: [:student, :dependences])
+              .to_a
+          else
+            []
+          end
+
+          preload_exam_rules(linked)
+          (linked + unlinked).uniq(&:id)
         end
 
-        prefer_current_classroom_links((linked + unlinked).uniq(&:id))
+        prefer_current_classroom_links(secs)
       end
     end
 
@@ -158,6 +164,8 @@ module AvaliationBatchGrades
         ids = classroom_enrollment_classrooms.map(&:student_enrollment_id).uniq
         if ids.blank?
           []
+        elsif enrollment_cache
+          enrollment_cache.sibling_enrollment_classrooms.select { |sec| ids.include?(sec.student_enrollment_id) }
         else
           StudentEnrollmentClassroom
             .where(student_enrollment_id: ids)
@@ -168,7 +176,7 @@ module AvaliationBatchGrades
     end
 
     def relocated_without_exit_date?(enrollment, start_at)
-      secs = classroom_enrollment_classrooms.select { |sec| sec.student_enrollment_id == enrollment.id }
+      secs = classroom_secs_by_enrollment_id[enrollment.id] || []
       return false if secs.blank?
 
       secs.all? { |sec|
@@ -179,7 +187,7 @@ module AvaliationBatchGrades
     end
 
     def classroom_secs_for_student(student_id)
-      classroom_enrollment_classrooms.select { |sec| sec.student_enrollment&.student_id == student_id }
+      classroom_secs_by_student_id[student_id] || []
     end
 
     def overlaps_period?(sec, start_at, end_at)
@@ -247,9 +255,10 @@ module AvaliationBatchGrades
     end
 
     def classroom_has_numeric_grade?
+      return enrollment_cache.classroom_has_numeric_grade? if enrollment_cache
       return @classroom_has_numeric_grade if defined?(@classroom_has_numeric_grade)
 
-      @classroom_has_numeric_grade = classroom_record.classrooms_grades.any? { |grade|
+      @classroom_has_numeric_grade = classroom_record.classrooms_grades.includes(:exam_rule).any? { |grade|
         score_type = grade.exam_rule.try(:score_type)
         [ScoreTypes::NUMERIC, ScoreTypes::NUMERIC_AND_CONCEPT].include?(score_type)
       }
@@ -263,17 +272,68 @@ module AvaliationBatchGrades
     end
 
     def representative_sec(enrollment)
-      secs = classroom_enrollment_classrooms.select { |sec| sec.student_enrollment_id == enrollment.id }
+      secs = classroom_secs_by_enrollment_id[enrollment.id] || []
       secs.find { |sec| overlaps_period?(sec, step.start_at, step.end_at) } ||
         secs.max_by { |sec| [parse_date(sec.joined_at) || Date.new(1, 1, 1), sec.id.to_i] }
     end
 
     def classroom_id
+      return enrollment_cache.classroom_id if enrollment_cache
+
       @classroom_id ||= classroom.is_a?(Classroom) ? classroom.id : classroom
     end
 
     def classroom_api_code
+      return enrollment_cache.classroom_api_code if enrollment_cache
+
       @classroom_api_code ||= classroom_record.api_code.to_s
+    end
+
+    def enrollment_cache
+      @enrollment_cache
+    end
+
+    def listed_student_enrollments(start_at, end_at)
+      if enrollment_cache
+        enrollment_cache.student_enrollments(
+          discipline: discipline,
+          start_at: start_at,
+          end_at: end_at
+        )
+      else
+        StudentEnrollmentsList.new(
+          classroom: classroom,
+          discipline: discipline,
+          start_at: start_at,
+          end_at: end_at,
+          score_type: StudentEnrollmentScoreTypeFilters::NUMERIC,
+          search_type: :by_date_range
+        ).student_enrollments
+      end
+    end
+
+    def enrollment_classroom_for_discipline?(sec)
+      return true if discipline_id.blank?
+
+      dependences = sec.student_enrollment.try(:dependences) || []
+      dependences.blank? || dependences.any? { |dependence| dependence.discipline_id.to_i == discipline_id.to_i }
+    end
+
+    def classroom_secs_by_student_id
+      @classroom_secs_by_student_id ||= classroom_enrollment_classrooms.group_by { |sec|
+        sec.student_enrollment.try(:student_id)
+      }
+    end
+
+    def classroom_secs_by_enrollment_id
+      @classroom_secs_by_enrollment_id ||= classroom_enrollment_classrooms.group_by(&:student_enrollment_id)
+    end
+
+    def preload_exam_rules(secs)
+      grades = secs.map(&:classrooms_grade).compact.uniq
+      return if grades.blank?
+
+      ActiveRecord::Associations::Preloader.new.preload(grades, exam_rule: :differentiated_exam_rule)
     end
 
     def discipline_id

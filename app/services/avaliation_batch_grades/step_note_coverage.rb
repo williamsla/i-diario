@@ -10,10 +10,11 @@ module AvaliationBatchGrades
   class StepNoteCoverage
     include StudentEnrollmentsForStep
 
-    def initialize(classroom:, discipline:, step:)
+    def initialize(classroom:, discipline:, step:, enrollment_cache: nil)
       @classroom = classroom
       @discipline = discipline
       @step = step
+      @enrollment_cache = enrollment_cache
     end
 
     def required_student_ids
@@ -91,10 +92,14 @@ module AvaliationBatchGrades
     end
 
     def student_left_at(student_id)
-      enrollment = batch_student_enrollments.find { |item| item.student_id == student_id }
+      enrollment = batch_student_enrollments_by_student_id[student_id]
       return if enrollment.blank?
 
       batch_student_left_at(enrollment)
+    end
+
+    def batch_student_enrollments_by_student_id
+      @batch_student_enrollments_by_student_id ||= batch_student_enrollments.index_by(&:student_id)
     end
   end
 end

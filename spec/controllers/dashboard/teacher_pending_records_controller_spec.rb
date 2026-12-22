@@ -14,7 +14,10 @@ RSpec.describe Dashboard::TeacherPendingRecordsController, type: :controller do
   let(:discipline) { create(:discipline) }
   let(:other_discipline) { create(:discipline) }
   let(:classroom) { create(:classroom, unity: unity, year: Date.current.year) }
-  let(:school_calendar) { create(:school_calendar, unity: unity, year: classroom.year) }
+  let(:school_calendar) do
+    SchoolCalendar.find_by(unity_id: unity.id, year: classroom.year) ||
+      create(:school_calendar, unity: unity, year: classroom.year)
+  end
   let(:user) do
     create(
       :user_with_user_role,
@@ -43,10 +46,111 @@ RSpec.describe Dashboard::TeacherPendingRecordsController, type: :controller do
       year: classroom.year
     )
     sign_in(user)
+    allow(controller).to receive(:current_entity).and_return(entity)
     allow(controller).to receive(:current_user_classroom).and_return(classroom)
     allow(controller).to receive(:current_teacher).and_return(teacher)
     allow(controller).to receive(:current_unity).and_return(unity)
     allow(controller).to receive(:current_school_calendar).and_return(school_calendar)
+  end
+
+  describe 'GET #index' do
+    let(:classroom) do
+      create(
+        :classroom,
+        :score_type_numeric,
+        :with_classroom_semester_steps,
+        unity: unity,
+        year: Date.current.year
+      )
+    end
+    let(:step) { StepsFetcher.new(classroom).steps.first }
+
+    before do
+      calculator = instance_double(PendingRecordsCalculator)
+      allow(PendingRecordsCalculator).to receive(:new).and_return(calculator)
+      allow(calculator).to receive(:calculate).and_return(
+        [
+          {
+            discipline_id: discipline.id,
+            discipline_name: discipline.description,
+            knowledge_area_id: discipline.knowledge_area_id,
+            in_lessons_board: true,
+            frequency_by_discipline: false,
+            pending_frequency_count: 2,
+            pending_content_count: 1,
+            pending_frequency_labels: ['10/03/2026'],
+            pending_content_labels: ['11/03/2026']
+          }
+        ]
+      )
+    end
+
+    it 'devolve frequência e conteúdo sem esperar o resumo de notas' do
+      expect(PendingRecordsAvaliationsSummary).not_to receive(:new)
+
+      get :index, params: { locale: 'pt-BR', step_id: step.id, format: :json }
+
+      payload = JSON.parse(response.body)
+      record = payload['step_data']['pending_records'].first
+
+      expect(response).to have_http_status(:ok)
+      expect(payload['step_data']['has_numeric_avaliation']).to eq(true)
+      expect(record['pending_frequency_count']).to eq(2)
+      expect(record['pending_content_count']).to eq(1)
+      expect(record['notes_required']).to eq(true)
+      expect(record).not_to have_key('students_without_note_status')
+      expect(record).not_to have_key('students_without_note_count')
+    end
+  end
+
+  describe 'GET #notes' do
+    let(:classroom) do
+      create(
+        :classroom,
+        :score_type_numeric,
+        :with_classroom_semester_steps,
+        unity: unity,
+        year: Date.current.year
+      )
+    end
+    let(:step) { StepsFetcher.new(classroom).steps.first }
+
+    it 'devolve o resumo de alunos sem nota da disciplina alocada' do
+      get :notes, params: {
+        locale: 'pt-BR',
+        step_id: step.id,
+        discipline_ids: discipline.id.to_s,
+        format: :json
+      }
+
+      payload = JSON.parse(response.body)
+      note = payload['notes'][discipline.id.to_s]
+
+      expect(response).to have_http_status(:ok)
+      expect(note['notes_required']).to eq(true)
+      expect(note['students_without_note_status']).to eq('not_started')
+      expect(note['students_without_note_from_classroom_total']).to eq(true)
+    end
+
+    it 'ignora disciplina em que o professor não está alocado' do
+      get :notes, params: {
+        locale: 'pt-BR',
+        step_id: step.id,
+        discipline_ids: other_discipline.id.to_s,
+        format: :json
+      }
+
+      payload = JSON.parse(response.body)
+
+      expect(response).to have_http_status(:ok)
+      expect(payload['notes']).to eq({})
+    end
+
+    it 'recusa etapa que não pertence à turma' do
+      get :notes, params: { locale: 'pt-BR', step_id: 0, discipline_ids: discipline.id.to_s, format: :json }
+
+      expect(response).to have_http_status(:not_found)
+    end
   end
 
   describe 'GET #open_notes' do

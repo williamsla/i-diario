@@ -52,15 +52,7 @@ class Dashboard::TeacherPendingRecordsController < ApplicationController
 
         results = calculator.calculate
         show_avaliations_summary = has_numeric_avaliation
-
-        if show_avaliations_summary
-          PendingRecordsAvaliationsSummary.new(
-            classroom: current_user_classroom,
-            start_date: step.start_at,
-            end_date: step.end_at,
-            pending_records: results
-          ).apply!
-        end
+        optional_ids = show_avaliations_summary ? optional_discipline_ids(results) : Set.new
 
         # Formatar os resultados para o dashboard (com datas para exibir sem nova requisição)
         # Frequência geral primeiro; dentro de cada bloco, ordem alfabética
@@ -76,12 +68,7 @@ class Dashboard::TeacherPendingRecordsController < ApplicationController
             pending_content_count: result[:pending_content_count]
           }
           if show_avaliations_summary
-            record[:notes_required] = result[:notes_required] == true
-            record[:students_without_note_count] = result[:students_without_note_count] || 0
-            record[:students_without_note_from_classroom_total] = result[:students_without_note_from_classroom_total] == true
-            if result[:students_without_note_status].present?
-              record[:students_without_note_status] = result[:students_without_note_status]
-            end
+            record[:notes_required] = notes_required_for?(result[:discipline_id], optional_ids)
           end
           if result[:pending_frequency_labels].present? || result[:pending_content_labels].present?
             record[:pending_frequency_dates] = result[:pending_frequency_labels]
@@ -118,6 +105,39 @@ class Dashboard::TeacherPendingRecordsController < ApplicationController
     end
 
     render json: { steps: steps_list, step_data: step_data, has_lessons_board: has_lessons_board }
+  end
+
+  def notes
+    return render json: { error: 'Não autorizado' }, status: :unauthorized if current_user_classroom.blank? || current_teacher.blank?
+
+    steps_fetcher = StepsFetcher.new(current_user_classroom)
+    steps = steps_fetcher.steps
+    step = steps.find { |s| s.id.to_s == params[:step_id].to_s }
+
+    return render json: { error: 'Etapa não encontrada' }, status: :not_found unless step
+    return render json: { notes: {} } unless has_numeric_avaliation
+
+    discipline_ids = allocated_discipline_ids(params[:discipline_ids])
+    pending_records = discipline_ids.map { |discipline_id| { discipline_id: discipline_id } }
+
+    PendingRecordsAvaliationsSummary.new(
+      classroom: current_user_classroom,
+      start_date: step.start_at,
+      end_date: step.end_at,
+      pending_records: pending_records
+    ).apply!
+
+    notes = pending_records.each_with_object({}) do |record, acc|
+      payload = {
+        notes_required: record[:notes_required] == true,
+        students_without_note_count: record[:students_without_note_count] || 0,
+        students_without_note_from_classroom_total: record[:students_without_note_from_classroom_total] == true
+      }
+      payload[:students_without_note_status] = record[:students_without_note_status] if record[:students_without_note_status].present?
+      acc[record[:discipline_id].to_s] = payload
+    end
+
+    render json: { notes: notes }
   end
 
   def final_recovery
@@ -235,6 +255,28 @@ class Dashboard::TeacherPendingRecordsController < ApplicationController
 
     Discipline.by_teacher_and_classroom(current_teacher.id, current_user_classroom.id)
               .find_by(id: params[:discipline_id])
+  end
+
+  def allocated_discipline_ids(raw_ids)
+    ids = raw_ids.to_s.split(',').map(&:to_i).reject(&:zero?).uniq
+    return [] if ids.blank? || current_teacher.blank? || current_user_classroom.blank?
+
+    Discipline.by_teacher_and_classroom(current_teacher.id, current_user_classroom.id)
+              .where(id: ids)
+              .pluck(:id)
+  end
+
+  def optional_discipline_ids(results)
+    ids = results.map { |result| result[:discipline_id] }.compact.uniq
+    return Set.new if ids.blank?
+
+    Discipline.where(id: ids, disregard_for_progression: true).pluck(:id).to_set
+  end
+
+  def notes_required_for?(discipline_id, optional_ids)
+    return true if discipline_id.blank?
+
+    !optional_ids.include?(discipline_id)
   end
 
   def final_recovery_record_for(discipline)

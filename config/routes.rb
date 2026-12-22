@@ -115,6 +115,7 @@ Rails.application.routes.draw do
       resources :teacher_pending_records, only: [:index] do
         collection do
           get :dates
+          get :notes
           get :final_recovery
           get :open_final_recovery
           get :open_notes

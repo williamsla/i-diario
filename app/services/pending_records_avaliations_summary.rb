@@ -27,6 +27,7 @@ class PendingRecordsAvaliationsSummary
                                     .uniq
     return @pending_records if countable_ids.blank?
 
+    @enrollment_cache = AvaliationBatchGrades::ClassroomStepEnrollments.new(@classroom)
     students_without_note_by_discipline = count_students_without_note_by_discipline(countable_ids)
     created_avaliations_by_discipline = count_created_avaliations_by_discipline(countable_ids)
     launched_note_discipline_ids = discipline_ids_with_launched_note(created_avaliations_by_discipline.keys)
@@ -118,7 +119,8 @@ class PendingRecordsAvaliationsSummary
       coverage = AvaliationBatchGrades::StepNoteCoverage.new(
         classroom: @classroom,
         discipline: discipline_id,
-        step: step
+        step: step,
+        enrollment_cache: @enrollment_cache
       )
       acc[discipline_id] = coverage.missing_student_ids(groups, satisfied)
     end
@@ -155,15 +157,24 @@ class PendingRecordsAvaliationsSummary
   end
 
   def count_classroom_students
-    enrollments = StudentEnrollmentsList.new(
-      classroom: @classroom.id,
-      discipline: nil,
-      start_at: @start_date,
-      end_at: @end_date,
-      score_type: StudentEnrollmentScoreTypeFilters::NUMERIC,
-      search_type: :by_date_range,
-      show_inactive: false
-    ).student_enrollments
+    enrollments = if @enrollment_cache
+      @enrollment_cache.student_enrollments(
+        discipline: nil,
+        start_at: @start_date,
+        end_at: @end_date,
+        show_inactive: false
+      )
+    else
+      StudentEnrollmentsList.new(
+        classroom: @classroom.id,
+        discipline: nil,
+        start_at: @start_date,
+        end_at: @end_date,
+        score_type: StudentEnrollmentScoreTypeFilters::NUMERIC,
+        search_type: :by_date_range,
+        show_inactive: false
+      ).student_enrollments
+    end
 
     enrollments.map(&:student_id).uniq.count
   end

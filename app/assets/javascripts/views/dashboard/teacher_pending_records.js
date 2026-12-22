@@ -7,6 +7,7 @@ $(function(){
   var makeupLabel = 'reposição';
   var regularClassLabel = 'aula normal';
   var hasLessonsBoard = true;
+  var pendingNotesRequestId = 0;
 
   function formatPendingDates(dates) {
     if (!dates || dates.length === 0) {
@@ -331,6 +332,7 @@ $(function(){
 
   function fetchStepData(stepId) {
     var $stepContainer = $('#step-data-container');
+    pendingNotesRequestId += 1;
     
     $.ajax({
       beforeSend: function () {
@@ -488,6 +490,100 @@ $(function(){
     return '<span class="btn" style="border-radius: 20px; padding: 6px 15px; cursor: default; color: #8a6d3b;" title="Não foi possível consultar os alunos em exame final. Tente novamente em instantes.">' +
       '<i class="fa fa-exclamation-triangle"></i>' +
     '</span>';
+  }
+
+  function renderNotesLoadingBadge() {
+    return '<span class="btn" style="border-radius: 20px; padding: 6px 15px; cursor: default;" title="Consultando alunos sem nota...">' +
+      '<i class="fa fa-spinner fa-spin"></i>' +
+    '</span>';
+  }
+
+  function renderNotesErrorBadge() {
+    return '<span class="btn" style="border-radius: 20px; padding: 6px 15px; cursor: default; color: #8a6d3b;" title="Não foi possível consultar os alunos sem nota. Tente novamente em instantes.">' +
+      '<i class="fa fa-exclamation-triangle"></i>' +
+    '</span>';
+  }
+
+  function notesDisciplineId(record) {
+    return record.final_recovery_discipline_id || null;
+  }
+
+  function renderNotesCell(record, stepData) {
+    if (record.notes_required === false && showOptionalDisciplineNoteMessage(stepData)) {
+      return '<td style="text-align: center;">' + notesNotRequiredHtml() + '</td>';
+    }
+
+    var disciplineId = notesDisciplineId(record);
+    if (!disciplineId) {
+      return '<td style="text-align: center;">' + renderStudentsWithoutNoteBadge(record, stepData) + '</td>';
+    }
+
+    return '<td style="text-align: center;" class="students-without-note-cell" data-discipline-id="' + disciplineId + '">' +
+      renderNotesLoadingBadge() +
+    '</td>';
+  }
+
+  function fetchNotesPending(stepData) {
+    if (!stepData || stepData.has_numeric_avaliation !== true) {
+      return;
+    }
+
+    var $cells = $('#step-data-container .students-without-note-cell');
+    if ($cells.length === 0) {
+      return;
+    }
+
+    var disciplineIds = [];
+    $cells.each(function() {
+      var disciplineId = $(this).data('discipline-id');
+      if (disciplineId) {
+        disciplineIds.push(disciplineId);
+      }
+    });
+
+    var requestId = pendingNotesRequestId;
+
+    $.ajax({
+      url: Routes.notes_dashboard_teacher_pending_records_pt_br_path({
+        format: 'json',
+        step_id: stepData.step_id,
+        discipline_ids: disciplineIds.join(',')
+      }),
+      success: function(data) {
+        if (requestId !== pendingNotesRequestId) {
+          return;
+        }
+
+        var notes = (data && data.notes) || {};
+
+        $cells.each(function() {
+          var $cell = $(this);
+          if (!$cell.closest('#step-data-container').length) {
+            return;
+          }
+
+          var disciplineId = String($cell.data('discipline-id'));
+          var note = notes[disciplineId];
+
+          if (!note) {
+            $cell.html(renderNotesErrorBadge());
+            return;
+          }
+
+          $cell.html(renderStudentsWithoutNoteBadge({
+            discipline_id: disciplineId,
+            students_without_note_count: note.students_without_note_count,
+            students_without_note_from_classroom_total: note.students_without_note_from_classroom_total,
+            students_without_note_status: note.students_without_note_status
+          }, stepData));
+        });
+      },
+      error: function() {
+        $cells.each(function() {
+          $(this).html(renderNotesErrorBadge());
+        });
+      }
+    });
   }
 
   function fetchFinalRecoveryPending(stepData) {
@@ -652,16 +748,7 @@ $(function(){
       var avaliationsColumnsHtml = '';
 
       if (showAvaliationsColumns) {
-        var studentsWithoutNoteBadge;
-
-        if (record.notes_required === false && showOptionalDisciplineNoteMessage(stepData)) {
-          studentsWithoutNoteBadge = notesNotRequiredHtml();
-        } else {
-          studentsWithoutNoteBadge = renderStudentsWithoutNoteBadge(record, stepData);
-        }
-
-        avaliationsColumnsHtml =
-          '<td style="text-align: center;">' + studentsWithoutNoteBadge + '</td>';
+        avaliationsColumnsHtml = renderNotesCell(record, stepData);
       }
 
       // Conteúdos: laranja quando há pendências; verde quando está ok (0 datas)
@@ -744,6 +831,7 @@ $(function(){
     destroyTooltips($(document), '.final-recovery-waiting-steps');
     $stepContainer.html(stepHtml);
     bindNotInLessonsBoardTooltips($stepContainer);
+    fetchNotesPending(stepData);
     fetchFinalRecoveryPending(stepData);
 
     // Adicionar event listeners para os ícones de lupa
