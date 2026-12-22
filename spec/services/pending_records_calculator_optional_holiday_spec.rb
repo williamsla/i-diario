@@ -171,11 +171,10 @@ RSpec.describe PendingRecordsCalculator, type: :service do
       expect(pending_content_dates).not_to include(make_up_date, second_date)
     end
 
-    it 'keeps both makeup dates when the school day frequency is only the regular class' do
+    it 'drops both makeup dates when the school day frequency of the regular class is recorded' do
       second_date = make_up_date + 7.days
       holiday = OptionalHoliday.order(:id).last
       create(:optional_holiday_general_makeup, optional_holiday: holiday, make_up_date: second_date, user: holiday.user)
-      allow(DailyFrequencyLessonNumbers).to receive(:makeup_recorded?).and_return(false)
 
       pending_frequency_dates = apply_frequency_makeups(
         second_date,
@@ -184,7 +183,7 @@ RSpec.describe PendingRecordsCalculator, type: :service do
         frequency_school_days: [make_up_date]
       )
 
-      expect(pending_frequency_dates).to include(make_up_date, second_date)
+      expect(pending_frequency_dates).not_to include(make_up_date, second_date)
     end
 
     it 'drops both makeup dates when the makeup class numbers were recorded' do
@@ -203,19 +202,26 @@ RSpec.describe PendingRecordsCalculator, type: :service do
       expect(pending_frequency_dates).not_to include(make_up_date, second_date)
     end
 
-    it 'keeps the general makeup pending when the recorded frequency is the regular class' do
+    it 'drops the general makeup when the regular class frequency is recorded on the school day' do
       second_date = make_up_date + 7.days
       holiday = OptionalHoliday.order(:id).last
       create(:optional_holiday_general_makeup, optional_holiday: holiday, make_up_date: second_date, user: holiday.user)
+
+      makeup_dates = calculator.send(
+        :general_makeup_dates_for,
+        Set.new,
+        [make_up_date],
+        [make_up_date]
+      )
 
       pending_frequency_dates = apply_frequency_makeups(
         second_date,
         frequency_dates_set: [make_up_date],
         frequency_school_days: [make_up_date],
-        general_makeup_dates: Set.new
+        general_makeup_dates: makeup_dates
       )
 
-      expect(pending_frequency_dates).to include(make_up_date, second_date)
+      expect(pending_frequency_dates).not_to include(make_up_date, second_date)
     end
 
     it 'drops the general makeup when a makeup frequency exists' do

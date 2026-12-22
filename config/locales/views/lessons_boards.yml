@@ -15,6 +15,9 @@ pt-BR:
         lessons_board:
           attributes:
             lessons_boards_types:
+            period:
+              taken: "já está em uso em outro quadro de aulas ativo desta turma e série"
+              locked_when_matching_classroom: "só pode ser alterado quando estiver diferente do turno da turma"
 
   lessons_boards:
     show:

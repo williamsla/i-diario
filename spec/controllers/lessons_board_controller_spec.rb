@@ -90,6 +90,47 @@ RSpec.describe LessonsBoardsController, type: :controller do
     end
   end
 
+  describe '#update period' do
+    it 'atualiza o período quando ele está diferente do turno da turma' do
+      classroom.update!(period: Periods::VESPERTINE)
+
+      expect {
+        patch :update, params: {
+          locale: 'pt-BR',
+          id: lessons_board_1.id,
+          lessons_board: { period: Periods::VESPERTINE }
+        }
+      }.to change { lessons_board_1.reload.period.to_s }.to(Periods::VESPERTINE)
+    end
+
+    it 'mantém o período quando ele já é o turno da turma' do
+      classroom.update!(period: Periods::MATUTINAL)
+
+      patch :update, params: {
+        locale: 'pt-BR',
+        id: lessons_board_1.id,
+        lessons_board: { period: Periods::VESPERTINE }
+      }
+
+      expect(lessons_board_1.reload.period.to_s).to eq(Periods::MATUTINAL)
+      expect(response).to render_template(:edit)
+    end
+
+    it 'mantém o período quando já existe quadro ativo para a mesma série' do
+      classroom.update!(period: Periods::VESPERTINE)
+      create(:lessons_board, classrooms_grade: classroom_grade, period: Periods::VESPERTINE)
+
+      patch :update, params: {
+        locale: 'pt-BR',
+        id: lessons_board_1.id,
+        lessons_board: { period: Periods::VESPERTINE }
+      }
+
+      expect(lessons_board_1.reload.period.to_s).to eq(Periods::MATUTINAL)
+      expect(response).to render_template(:edit)
+    end
+  end
+
   describe '#update' do
     context 'with success' do
       it 'when teacher allocation is changed with success' do
@@ -128,7 +169,12 @@ RSpec.describe LessonsBoardsController, type: :controller do
   describe '#show' do
     context 'when lessons board is archived' do
       let!(:archived_board) do
-        create(:lessons_board, :full_lessons_board, classrooms_grade: classroom_grade).tap(&:discard)
+        create(
+          :lessons_board,
+          :full_lessons_board,
+          classrooms_grade: classroom_grade,
+          period: Periods::VESPERTINE
+        ).tap(&:discard)
       end
 
       it 'keeps discarded lessons and weekdays available for display' do

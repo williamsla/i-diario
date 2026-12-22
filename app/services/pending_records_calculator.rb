@@ -956,11 +956,7 @@ class PendingRecordsCalculator
       dates = entries.map { |entry| entry[:make_up_date] }.uniq
       frequency_done = optional_holiday_makeup_frequency_done?(
         dates,
-        classroom: classroom,
-        discipline_id: discipline_id,
         freq_set: freq_set,
-        frequency_class_numbers: frequency_class_numbers,
-        frequency_school_days: frequency_school_day_set,
         general_makeup_dates: general_makeup_dates
       )
       content_done = dates.any? do |makeup_date|
@@ -1005,44 +1001,14 @@ class PendingRecordsCalculator
     applicable_makeups
   end
 
-  def optional_holiday_makeup_frequency_done?(dates, classroom:, discipline_id:, freq_set:,
-                                              frequency_class_numbers:, frequency_school_days:,
-                                              general_makeup_dates:)
+  def optional_holiday_makeup_frequency_done?(dates, freq_set:, general_makeup_dates:)
     if !general_makeup_dates.nil?
       done = general_makeup_dates.respond_to?(:include?) ? general_makeup_dates : Array(general_makeup_dates)
       return dates.any? { |date| done.include?(date.to_date) }
     end
 
-    return dates.any? { |date| freq_set.include?(date) } if frequency_class_numbers.nil? || discipline_id.blank?
-    return false if dates.none? { |date| freq_set.include?(date) }
-
-    dates.any? do |date|
-      next false unless freq_set.include?(date)
-
-      discipline_makeup_frequency_recorded?(
-        date,
-        classroom: classroom,
-        discipline_id: discipline_id,
-        frequency_class_numbers: frequency_class_numbers,
-        school_day: frequency_school_days.include?(date.to_date)
-      )
-    end
-  end
-
-  def discipline_makeup_frequency_recorded?(date, classroom:, discipline_id:, frequency_class_numbers:, school_day:)
-    @discipline_makeup_frequency_cache ||= {}
-    key = [classroom.id, discipline_id, date.to_date]
-    return @discipline_makeup_frequency_cache[key] if @discipline_makeup_frequency_cache.key?(key)
-
-    recorded = frequency_class_numbers[date.to_date] || frequency_class_numbers[date] || []
-    result = DailyFrequencyLessonNumbers.makeup_recorded?(
-      classroom: classroom,
-      discipline_id: discipline_id,
-      date: date,
-      recorded_numbers: recorded,
-      school_day: school_day
-    )
-    @discipline_makeup_frequency_cache[key] = result.nil? ? true : result
+    # No dia que também é aula, a frequência da aula normal encerra a reposição.
+    dates.any? { |date| freq_set.include?(date) }
   end
 
   def split_general_frequency_rows(rows)
@@ -1071,13 +1037,10 @@ class PendingRecordsCalculator
     entry_type.to_s == ContentRecordEntryTypes::EXTRA_ACTIVITY
   end
 
-  def general_makeup_dates_for(entry_dates, regular_dates, school_days)
-    school = Array(school_days).map(&:to_date).to_set
+  # Frequência geral do dia, inclusive a da aula normal, encerra a reposição.
+  def general_makeup_dates_for(entry_dates, regular_dates, _school_days)
     dates = Array(entry_dates).map(&:to_date).to_set
-    Array(regular_dates).each do |date|
-      day = date.to_date
-      dates << day unless school.include?(day)
-    end
+    Array(regular_dates).each { |date| dates << date.to_date }
     dates
   end
 

@@ -344,11 +344,19 @@ class LessonsBoardsController < ApplicationController
   end
 
   def not_exists_by_classroom_and_period
-    return if params[:classroom_id].blank? || params[:period].blank?
+    return if params[:period].blank?
+    return if params[:classroom_id].blank? && params[:classrooms_grade_id].blank?
 
-    lessons_boards = LessonsBoard.by_classroom(params[:classroom_id])
-                                 .by_period(params[:period])
-    lessons_boards = lessons_boards.by_grade(params[:grade_id]) if params[:grade_id].present?
+    lessons_boards = LessonsBoard.by_period(params[:period])
+
+    if params[:classrooms_grade_id].present?
+      lessons_boards = lessons_boards.where(classrooms_grade_id: params[:classrooms_grade_id])
+    else
+      lessons_boards = lessons_boards.by_classroom(params[:classroom_id])
+      lessons_boards = lessons_boards.by_grade(params[:grade_id]) if params[:grade_id].present?
+    end
+
+    lessons_boards = lessons_boards.where.not(id: params[:except_id]) if params[:except_id].present?
 
     render json: { id: lessons_boards.first&.id }
   end

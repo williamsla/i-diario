@@ -6,6 +6,11 @@ class LessonsBoard < ActiveRecord::Base
   audited
 
   validates :period, :classrooms_grade_id, presence: true
+  validates :period, uniqueness: {
+    scope: :classrooms_grade_id,
+    conditions: -> { where(discarded_at: nil) }
+  }, if: :period_changed?
+  validate :period_change_allowed_only_when_different_from_classroom, if: -> { persisted? && period_changed? }
 
   belongs_to :classrooms_grade
   has_many :lessons_board_lessons
@@ -40,6 +45,14 @@ class LessonsBoard < ActiveRecord::Base
 
   after_undiscard do
     lessons_board_lessons.with_discarded.undiscard_all
+  end
+
+  def period_differs_from_classroom?
+    classroom_period = classroom&.period
+    return false if classroom_period.blank?
+
+    current_period = persisted? && period_changed? ? period_was : period
+    current_period.to_s != classroom_period.to_s
   end
 
   # Duas linhas com o mesmo número de aula são um registro repetido.
@@ -151,6 +164,12 @@ class LessonsBoard < ActiveRecord::Base
     end
   end
   private_class_method :index_attributes
+
+  def period_change_allowed_only_when_different_from_classroom
+    return if period_differs_from_classroom?
+
+    errors.add(:period, :locked_when_matching_classroom)
+  end
 
   def merge_persisted_weekdays!(keeper, extra)
     keeper_weekdays = keeper.lessons_board_lesson_weekdays.to_a

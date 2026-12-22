@@ -14,6 +14,52 @@ RSpec.describe LessonsBoard, type: :model do
   describe 'validations' do
     it { expect(subject).to validate_presence_of(:period) }
     it { expect(subject).to validate_presence_of(:classrooms_grade_id) }
+
+    describe 'unicidade do período' do
+      let(:classroom) { create(:classroom, year: 2026) }
+      let(:classrooms_grade) { create(:classrooms_grade, classroom: classroom) }
+
+      it 'impede dois quadros ativos da mesma série no mesmo período' do
+        create(:lessons_board, classrooms_grade: classrooms_grade, period: Periods::MATUTINAL)
+        duplicate = build(:lessons_board, classrooms_grade: classrooms_grade, period: Periods::MATUTINAL)
+
+        expect(duplicate).not_to be_valid
+        expect(duplicate.errors[:period]).to be_present
+      end
+
+      it 'permite o mesmo período quando o outro quadro está arquivado' do
+        archived = create(:lessons_board, classrooms_grade: classrooms_grade, period: Periods::MATUTINAL)
+        archived.discard
+
+        expect(build(:lessons_board, classrooms_grade: classrooms_grade, period: Periods::MATUTINAL)).to be_valid
+      end
+
+      it 'permite alterar o período para um turno livre' do
+        classroom.update!(period: Periods::VESPERTINE)
+        board = create(:lessons_board, classrooms_grade: classrooms_grade, period: Periods::MATUTINAL)
+        board.period = Periods::VESPERTINE
+
+        expect(board).to be_valid
+      end
+
+      it 'impede alterar o período quando ele já é o turno da turma' do
+        classroom.update!(period: Periods::MATUTINAL)
+        board = create(:lessons_board, classrooms_grade: classrooms_grade, period: Periods::MATUTINAL)
+        board.period = Periods::VESPERTINE
+
+        expect(board).not_to be_valid
+        expect(board.errors[:period]).to be_present
+      end
+
+      it 'permite alterar o período quando ele está diferente do turno da turma' do
+        classroom.update!(period: Periods::VESPERTINE)
+        board = create(:lessons_board, classrooms_grade: classrooms_grade, period: Periods::MATUTINAL)
+        board.period = Periods::VESPERTINE
+
+        expect(board).to be_valid
+        expect(board.period_differs_from_classroom?).to be(true)
+      end
+    end
   end
 
   describe '.ids_covering_date' do

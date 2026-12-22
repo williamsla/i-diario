@@ -273,6 +273,36 @@ RSpec.describe CopyDisciplineTeachingPlanService, type: :service do
       it 'does not create a duplicate' do
         expect(copy_discipline_teaching_plan).to be_empty
       end
+
+      it 'exposes already_exists as the empty reason' do
+        service = CopyDisciplineTeachingPlanService.new(
+          discipline_teaching_plan.id,
+          classroom.year,
+          [classroom.unity_id],
+          [classroom_grades.grade_id],
+          created_by_administrator: true
+        )
+
+        expect(service.call).to be_empty
+        expect(service.empty_reason).to eq(:already_exists)
+      end
+    end
+
+    context 'when the destination unity has no classroom for the grade' do
+      let(:unity_without_classroom) { create(:unity) }
+
+      it 'exposes no_classroom as the empty reason' do
+        service = CopyDisciplineTeachingPlanService.new(
+          discipline_teaching_plan.id,
+          classroom.year,
+          [unity_without_classroom.id],
+          [classroom_grades.grade_id],
+          created_by_administrator: true
+        )
+
+        expect(service.call).to be_empty
+        expect(service.empty_reason).to eq(:no_classroom)
+      end
     end
   end
 

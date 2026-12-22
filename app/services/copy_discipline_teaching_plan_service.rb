@@ -38,6 +38,14 @@ class CopyDisciplineTeachingPlanService
     end
   end
 
+  def empty_reason
+    reasons = empty_reasons.uniq
+    return :already_exists if reasons == [:already_exists]
+    return :no_classroom if reasons == [:no_classroom]
+
+    :empty
+  end
+
   private
 
   def copy_as_unificado?(_teaching_plan)
@@ -90,14 +98,6 @@ class CopyDisciplineTeachingPlanService
     end
 
     new_discipline_teaching_plans
-  end
-
-  def empty_reason
-    reasons = empty_reasons.uniq
-    return :already_exists if reasons == [:already_exists]
-    return :no_classroom if reasons == [:no_classroom]
-
-    :empty
   end
 
   def unificado_copy_exists?(teaching_plan, discipline_id, unity_id, grade_id, thematic_unit)

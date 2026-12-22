@@ -1,6 +1,6 @@
 <%= stylesheet_link_tag "resources/lessons_boards" %>
 
-<%= simple_form_for @lessons_board, html: { class: 'smart-form', id: 'form-submit' } do |f| %>
+<%= simple_form_for @lessons_board, html: { class: 'smart-form', id: 'form-submit', data: { lessons_board_id: @lessons_board.id } } do |f| %>
   <%= f.error_notification %>
   <fieldset>
     <div class="row">
@@ -28,8 +28,8 @@
         <%= f.hidden_field :lessons_number, id: 'lessons_number_classroom_id' %>
       </div>
 
-      <div class="col col-sm-3" style="display: <%= action_name == "edit" ? 'inline' : 'none' %>" id="period">
-        <%= f.input :period, as: :select2, elements: Periods.to_select_specific_values(false, %w[1 2 3]).to_json, label: t('.period'), placeholder: t('.period'), readonly: action_name != "new" %>
+      <div class="col col-sm-3" style="display: <%= action_name == "new" ? 'none' : 'inline' %>" id="period">
+        <%= f.input :period, as: :select2, elements: Periods.to_select_specific_values(false, %w[1 2 3]).to_json, label: t('.period'), placeholder: t('.period'), readonly: action_name != "new" && !f.object.period_differs_from_classroom? %>
       </div>
 
     </div>
