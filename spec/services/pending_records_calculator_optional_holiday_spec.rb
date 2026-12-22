@@ -3,6 +3,20 @@ require 'rails_helper'
 RSpec.describe PendingRecordsCalculator, type: :service do
   subject(:calculator) { described_class.new(school_year: Date.current.year) }
 
+  describe '#content_dates_and_makeups' do
+    it 'keeps the regular class date when the same day also has a makeup record' do
+      date = Date.new(2026, 7, 31)
+      dates, makeups, regulars = calculator.send(
+        :content_dates_and_makeups,
+        [[date, 'makeup'], [date, nil]]
+      )
+
+      expect(dates).to eq([date, date])
+      expect(makeups).to include(date)
+      expect(regulars).to include(date)
+    end
+  end
+
   describe '#apply_optional_holidays!' do
     let(:unity) { create(:unity) }
     let(:classroom) { create(:classroom, unity: unity, period: Periods::VESPERTINE, year: Date.current.year) }

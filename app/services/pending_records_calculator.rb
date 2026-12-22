@@ -367,12 +367,16 @@ class PendingRecordsCalculator
 
       all_contents_by_discipline_teacher = Hash.new { |hash, key| hash[key] = Hash.new { |dates, teacher_key| dates[teacher_key] = Set.new } }
       all_makeup_contents_by_discipline_teacher = Hash.new { |hash, key| hash[key] = Hash.new { |dates, teacher_key| dates[teacher_key] = Set.new } }
+      all_regular_contents_by_discipline_teacher = Hash.new { |hash, key| hash[key] = Hash.new { |dates, teacher_key| dates[teacher_key] = Set.new } }
       all_max_class_numbers_by_discipline = Hash.new { |hash, key| hash[key] = {} }
       content_data.each do |discipline_id, content_teacher_id, record_date, entry_type, class_number|
         date = record_date.to_date
         all_contents_by_discipline_teacher[discipline_id][content_teacher_id] << date
         if entry_type.to_s == ContentRecordEntryTypes::MAKEUP
           all_makeup_contents_by_discipline_teacher[discipline_id][content_teacher_id] << date
+        else
+          # A reposição no mesmo dia não apaga o conteúdo da aula normal.
+          all_regular_contents_by_discipline_teacher[discipline_id][content_teacher_id] << date
         end
         quantity = class_number.to_i
         current = all_max_class_numbers_by_discipline[discipline_id][date].to_i
@@ -399,7 +403,7 @@ class PendingRecordsCalculator
         recorded_content = all_contents_by_discipline_teacher[discipline.id]
         content_dates_for_slot = discipline_content_dates(recorded_content)
         makeup_content_dates = discipline_content_dates(all_makeup_contents_by_discipline_teacher[discipline.id])
-        regular_content_dates = content_dates_for_slot - makeup_content_dates
+        regular_content_dates = discipline_content_dates(all_regular_contents_by_discipline_teacher[discipline.id])
         content_class_numbers = all_max_class_numbers_by_discipline[discipline.id]
 
         # Para frequências gerais, os dias são os do professor na turma.
@@ -1920,12 +1924,17 @@ class PendingRecordsCalculator
   def content_dates_and_makeups(rows)
     dates = []
     makeups = Set.new
+    regulars = Set.new
     Array(rows).each do |record_date, entry_type|
       date = record_date.to_date
       dates << date
-      makeups << date if entry_type.to_s == ContentRecordEntryTypes::MAKEUP
+      if entry_type.to_s == ContentRecordEntryTypes::MAKEUP
+        makeups << date
+      else
+        regulars << date
+      end
     end
-    [dates, makeups]
+    [dates, makeups, regulars]
   end
 
   def reject_regular_content_already_recorded(pending_content_dates, content_groups, started_as_discipline,
@@ -2453,11 +2462,14 @@ class PendingRecordsCalculator
 
     all_contents_by_knowledge_area = Hash.new { |hash, key| hash[key] = Set.new }
     all_makeup_contents_by_knowledge_area = Hash.new { |hash, key| hash[key] = Set.new }
+    all_regular_contents_by_knowledge_area = Hash.new { |hash, key| hash[key] = Set.new }
     content_data.each do |knowledge_area_id, record_date, entry_type|
       date = record_date.to_date
       all_contents_by_knowledge_area[knowledge_area_id] << date
       if entry_type.to_s == ContentRecordEntryTypes::MAKEUP
         all_makeup_contents_by_knowledge_area[knowledge_area_id] << date
+      else
+        all_regular_contents_by_knowledge_area[knowledge_area_id] << date
       end
     end
     
@@ -2466,6 +2478,7 @@ class PendingRecordsCalculator
     discipline_ids_by_knowledge_area = {}
     all_contents_by_discipline = {}
     all_makeup_contents_by_discipline = {}
+    all_regular_contents_by_discipline = {}
     if started_as_discipline
       knowledge_area_ids.each do |knowledge_area_id|
         discipline_ids = Discipline.where(knowledge_area_id: knowledge_area_id)
@@ -2487,11 +2500,14 @@ class PendingRecordsCalculator
 
         all_contents_by_discipline = Hash.new { |hash, key| hash[key] = Set.new }
         all_makeup_contents_by_discipline = Hash.new { |hash, key| hash[key] = Set.new }
+        all_regular_contents_by_discipline = Hash.new { |hash, key| hash[key] = Set.new }
         discipline_content_data.each do |discipline_id, record_date, entry_type|
           date = record_date.to_date
           all_contents_by_discipline[discipline_id] << date
           if entry_type.to_s == ContentRecordEntryTypes::MAKEUP
             all_makeup_contents_by_discipline[discipline_id] << date
+          else
+            all_regular_contents_by_discipline[discipline_id] << date
           end
         end
       end
@@ -2545,21 +2561,24 @@ class PendingRecordsCalculator
 
         content_dates_set = all_contents_by_knowledge_area[knowledge_area_id] || Set.new
         makeup_content_dates = all_makeup_contents_by_knowledge_area[knowledge_area_id] || Set.new
+        regular_content_dates = (all_regular_contents_by_knowledge_area[knowledge_area_id] || Set.new).dup
         
         # Se o professor iniciou preenchimento por disciplina, também verificar registros por disciplina
         if started_as_discipline
           discipline_ids = discipline_ids_by_knowledge_area[knowledge_area_id] || []
           discipline_content_dates = Set.new
           discipline_makeup_dates = Set.new
+          discipline_regular_dates = Set.new
           discipline_ids.each do |discipline_id|
             discipline_content_dates.merge(all_contents_by_discipline[discipline_id] || Set.new)
             discipline_makeup_dates.merge(all_makeup_contents_by_discipline[discipline_id] || Set.new)
+            discipline_regular_dates.merge(all_regular_contents_by_discipline[discipline_id] || Set.new)
           end
           # Combinar datas de área de conhecimento e disciplina
           content_dates_set = content_dates_set + discipline_content_dates
           makeup_content_dates = makeup_content_dates + discipline_makeup_dates
+          regular_content_dates.merge(discipline_regular_dates)
         end
-        regular_content_dates = content_dates_set - makeup_content_dates
 
         # Calcular pendências baseado apenas no quadro ativo
         pending_frequency_dates = school_days_for_frequency.select { |date| date <= today && !frequency_dates_set.include?(date) }.to_a
@@ -2626,7 +2645,7 @@ class PendingRecordsCalculator
         # Modo completo: frequência e conteúdo do turno, ou de quem ocupou esse turno.
         frequencies = is_general_frequency ? general_freq_dates.to_a : []
 
-        content_records, makeup_content_dates = content_dates_and_makeups(
+        content_records, makeup_content_dates, regular_content_dates = content_dates_and_makeups(
           KnowledgeAreaContentRecord
             .joins(:content_record)
             .joins(:knowledge_areas)
@@ -2640,7 +2659,7 @@ class PendingRecordsCalculator
         if started_as_discipline
           discipline_ids = discipline_ids_by_knowledge_area[knowledge_area_id] || []
           if discipline_ids.any?
-            discipline_records, discipline_makeups = content_dates_and_makeups(
+            discipline_records, discipline_makeups, discipline_regulars = content_dates_and_makeups(
               DisciplineContentRecord
                 .joins(:content_record)
                 .where(content_records: { classroom_id: classroom.id, teacher_id: record_teacher_ids })
@@ -2650,9 +2669,9 @@ class PendingRecordsCalculator
             )
             content_records = (content_records + discipline_records).uniq
             makeup_content_dates += discipline_makeups
+            regular_content_dates.merge(discipline_regulars)
           end
         end
-        regular_content_dates = content_records.to_set - makeup_content_dates
 
         # Calcular dias pendentes baseado apenas no quadro ativo
         pending_frequency_dates = (school_days_for_frequency - frequencies).select { |date| date <= today }
