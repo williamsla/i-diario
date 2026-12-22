@@ -78,13 +78,20 @@ RSpec.describe ConceptualExams::IeducarConcepts, type: :service do
     end
 
     it 'mantém o conceito gravado quando a consulta falha' do
+      allow(StudentStepConcept).to receive(:raw_for).and_return(nil, 'A')
       allow(note).to receive(:concept_lookup_for_student).and_return(
         StudentAverageFromIeducarFetcher::Lookup.unknown
       )
-      allow(StudentStepConcept).to receive(:raw_for).and_return('A')
       expect(StudentStepConcept).not_to receive(:remove_ieducar!)
 
       expect(service.sync_student(student: student, discipline_ids: [4], local_values: {})).to eq(4 => 'A')
+    end
+
+    it 'reusa o conceito já gravado sem consultar o i-Educar de novo' do
+      allow(StudentStepConcept).to receive(:raw_for).and_return('B')
+      expect(note).not_to receive(:concept_lookup_for_student)
+
+      expect(service.sync_student(student: student, discipline_ids: [4], local_values: {})).to eq(4 => 'B')
     end
   end
 end

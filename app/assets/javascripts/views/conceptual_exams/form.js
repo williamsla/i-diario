@@ -258,7 +258,7 @@ $(function () {
             }
           )
         ).done(function (data) {
-          old_values = data.old_steps_conceptual_values;
+          old_values = normalizeOldStepValues(data);
           makeOldValuesHeader();
         })
       ).then(function () {
@@ -288,6 +288,18 @@ $(function () {
     $('#conceptual_exam_values_table [colspan]').each(function () {
       $(this).attr('colspan', colspans);
     });
+  }
+
+  function normalizeOldStepValues(data) {
+    if ($.isArray(data)) {
+      return data;
+    }
+
+    if (data && $.isArray(data.old_steps_conceptual_values)) {
+      return data.old_steps_conceptual_values;
+    }
+
+    return [];
   }
 
   function makeOldValuesHeader() {

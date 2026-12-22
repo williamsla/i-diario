@@ -103,6 +103,22 @@ RSpec.describe StudentAverageFromIeducarFetcher, type: :service do
     expect(lookup).not_to be_found
   end
 
+  it 'usa a matrícula anterior quando a consulta da matrícula atual falha' do
+    current = double(:enrollment, api_code: '99')
+    previous = double(:enrollment, api_code: '88')
+    allow(api).to receive(:fetch_by_discipline) do |params|
+      raise IeducarApi::Base::ApiError, 'falha na API' if params[:registration_id] == '99'
+
+      [{ 'stage' => 1, 'score' => 'B' }]
+    end
+    allow(api).to receive(:fetch).and_raise(IeducarApi::Base::ApiError, 'falha na API')
+
+    lookup = fetcher.concept_lookup_from_enrollments([current, previous], '30', 1)
+
+    expect(lookup).to be_found
+    expect(lookup.score).to eq('B')
+  end
+
   it 'mantém o texto do conceito vindo do i-Educar' do
     allow(api).to receive(:fetch_by_discipline).and_return([{ 'stage' => 1, 'score' => 'B' }])
 

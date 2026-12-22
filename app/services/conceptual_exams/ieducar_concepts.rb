@@ -56,6 +56,23 @@ module ConceptualExams
       {}
     end
 
+    def self.sync_previous_steps!(classroom:, student:, current_step:, discipline_ids:)
+      return if classroom.blank? || student.blank? || current_step.blank?
+
+      StepsFetcher.new(classroom).old_steps(current_step.step_number).each do |old_step|
+        concepts = new(classroom: classroom, step: old_step)
+        concepts.sync_student(
+          student: student,
+          discipline_ids: discipline_ids,
+          local_values: concepts.local_values(student)
+        )
+      end
+      nil
+    rescue StandardError => error
+      Rails.logger.error("Erro ao buscar conceito do i-Educar: #{error.message}")
+      nil
+    end
+
     def sync_launch!(students:)
       result = {}
       Array(students).each do |student|
@@ -118,8 +135,11 @@ module ConceptualExams
     end
 
     def persist_lookup(student, discipline_id)
+      stored = stored_value(student, discipline_id)
+      return stored if stored.present?
+
       discipline = discipline_for(discipline_id)
-      return stored_value(student, discipline_id) if discipline.blank? || discipline.api_code.blank?
+      return stored if discipline.blank? || discipline.api_code.blank?
 
       lookup = note.concept_lookup_for_student(
         student: student,
@@ -127,7 +147,8 @@ module ConceptualExams
         year: classroom.year,
         discipline_api_code: discipline.api_code,
         step_number: step.step_number,
-        classroom_code: classroom.api_code
+        classroom_code: classroom.api_code,
+        step: step
       )
       if lookup.found?
         StudentStepConcept.keep_ieducar!(

@@ -46,4 +46,26 @@ RSpec.describe OldStepsConceptualValuesFetcher, type: :service do
       expect(subject.fetch.count).to eq(0)
     end
   end
+
+  context 'quando a etapa anterior veio do i-Educar' do
+    let(:discipline) { create(:discipline) }
+    let(:student_without_exam) { create(:student) }
+
+    before do
+      ConceptualExam.where(student: student_without_exam).delete_all
+      StudentStepConcept.keep_ieducar!(
+        student: student_without_exam,
+        classroom: classroom,
+        discipline: discipline,
+        step: steps[0],
+        value: 'B'
+      )
+    end
+
+    it 'mostra o conceito da escola de origem' do
+      result = described_class.new(classroom, student_without_exam, steps[2]).fetch
+
+      expect(result.first[:values][discipline.id.to_s]).to eq('B')
+    end
+  end
 end

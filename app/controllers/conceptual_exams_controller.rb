@@ -880,14 +880,16 @@ class ConceptualExamsController < ApplicationController
       local_values: current.local_values(student)
     )
 
-    StepsFetcher.new(classroom).old_steps(exam.step.step_number).each do |old_step|
-      old = ConceptualExams::IeducarConcepts.new(classroom: classroom, step: old_step)
-      old.sync_student(
-        student: student,
-        discipline_ids: discipline_ids,
-        local_values: old.local_values(student)
-      )
-    end
+    # No formulário novo o JS recarrega as etapas anteriores. A consulta ao
+    # i-Educar fica nesse AJAX para a página abrir sem esperar a escola de origem.
+    return if action_name == 'new'
+
+    ConceptualExams::IeducarConcepts.sync_previous_steps!(
+      classroom: classroom,
+      student: student,
+      current_step: exam.step,
+      discipline_ids: discipline_ids
+    )
   end
 
   def old_values

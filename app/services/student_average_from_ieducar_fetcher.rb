@@ -81,6 +81,7 @@ class StudentAverageFromIeducarFetcher
     entries = Array(enrollments)
     return Lookup.unknown if entries.empty?
 
+    saw_unknown = false
     entries.each do |student_enrollment, school_class_id|
       outcome = enrollment_outcome(
         student_enrollment,
@@ -90,10 +91,12 @@ class StudentAverageFromIeducarFetcher
         reader: reader
       )
       return Lookup.found(outcome.score) if outcome.score.present?
-      return Lookup.unknown unless outcome.absent?
+
+      # Falha na matrícula atual não pode impedir a busca na escola anterior.
+      saw_unknown = true unless outcome.absent?
     end
 
-    Lookup.absent
+    saw_unknown ? Lookup.unknown : Lookup.absent
   rescue IeducarApi::Base::ApiError => error
     log_fetch_error(error)
     Lookup.unknown

@@ -60,6 +60,43 @@ RSpec.describe AvaliationBatchGrades::IeducarNote, type: :service do
     expect(score).to eq(7.5)
   end
 
+  it 'na etapa anterior consulta a turma em que o aluno estava' do
+    step = double(:step, step_number: 1, start_at: Date.new(year, 2, 1), end_at: Date.new(year, 4, 30))
+    previous_enrollment.student_enrollment_classrooms.first.update!(
+      joined_at: "#{year}-02-01",
+      left_at: "#{year}-07-10"
+    )
+    current_enrollment.student_enrollment_classrooms.find_by(classrooms_grade_id: grade.id).update!(
+      joined_at: "#{year}-07-11",
+      left_at: ''
+    )
+    current_enrollment.student_enrollment_classrooms.find_by(classrooms_grade_id: other_grade.id).update!(
+      joined_at: "#{year}-07-11",
+      left_at: ''
+    )
+
+    expect(fetcher).to receive(:concept_lookup_from_enrollments) do |enrollments, discipline_api_code, step_number|
+      expect(enrollments.map { |enrollment, classroom_code| [enrollment.api_code, classroom_code] }).to eq([
+        ['50', other_classroom.api_code]
+      ])
+      expect(discipline_api_code).to eq('30')
+      expect(step_number).to eq(1)
+      StudentAverageFromIeducarFetcher::Lookup.found('B')
+    end
+
+    lookup = service.concept_lookup_for_student(
+      student: student,
+      classroom_enrollment_ids: [current_enrollment.id],
+      year: year,
+      discipline_api_code: '30',
+      step_number: 1,
+      classroom_code: classroom.api_code,
+      step: step
+    )
+
+    expect(lookup.score).to eq('B')
+  end
+
   it 'não consulta o i-Educar sem disciplina ou etapa' do
     expect(fetcher).not_to receive(:fetch_from_enrollments)
 

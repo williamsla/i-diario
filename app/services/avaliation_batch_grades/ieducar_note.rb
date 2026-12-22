@@ -33,13 +33,13 @@ module AvaliationBatchGrades
       end
     end
 
-    def concept_lookup_for_student(student:, classroom_enrollment_ids:, year:, discipline_api_code:, step_number:, classroom_code: nil)
+    def concept_lookup_for_student(student:, classroom_enrollment_ids:, year:, discipline_api_code:, step_number:, classroom_code: nil, step: nil)
       return StudentAverageFromIeducarFetcher::Lookup.unknown if score_fetcher.blank?
       return StudentAverageFromIeducarFetcher::Lookup.unknown if student.blank? || discipline_api_code.blank? || step_number.blank?
       return StudentAverageFromIeducarFetcher::Lookup.unknown unless score_fetcher.respond_to?(:concept_lookup_from_enrollments)
 
       score_fetcher.concept_lookup_from_enrollments(
-        enrollment_entries(student, classroom_enrollment_ids, year, classroom_code),
+        enrollment_entries(student, classroom_enrollment_ids, year, classroom_code, step),
         discipline_api_code,
         step_number
       )
@@ -58,7 +58,7 @@ module AvaliationBatchGrades
                           end
     end
 
-    def enrollment_entries(student, classroom_enrollment_ids, year, classroom_code)
+    def enrollment_entries(student, classroom_enrollment_ids, year, classroom_code, step = nil)
       linked_ids = Array(classroom_enrollment_ids).map(&:to_i).uniq.reject(&:zero?)
       linked = if linked_ids.present?
                  StudentEnrollment.where(id: linked_ids).includes(:student_enrollment_classrooms).to_a
@@ -70,13 +70,58 @@ module AvaliationBatchGrades
       others = others.where.not(id: linked.map(&:id)) if linked.present?
 
       ordered = linked.sort_by { |enrollment| -enrollment.id } + others.to_a.sort_by { |enrollment| -enrollment.id }
-      ordered.uniq.map { |enrollment| [enrollment, classroom_code_for(enrollment, classroom_code)] }
+      ordered = ordered.uniq
+      ordered = enrollments_for_step(ordered, step) if step.present?
+      ordered.map { |enrollment| [enrollment, classroom_code_for(enrollment, classroom_code, step)] }
     end
 
-    def classroom_code_for(enrollment, preferred_code)
-      codes = enrollment.student_enrollment_classrooms.map { |link| link.classroom_code.presence }.compact
+    # Na etapa em que o aluno ainda não estava nesta turma, consulta a
+    # enturmação que cruzou o período — em geral a escola anterior.
+    def enrollments_for_step(enrollments, step)
+      overlapping = enrollments.select { |enrollment| enrollment_overlaps_step?(enrollment, step) }
+      overlapping.presence || enrollments
+    end
+
+    def classroom_code_for(enrollment, preferred_code, step = nil)
+      links = classroom_links_for(enrollment)
+      if step.present?
+        overlap_codes = links.select { |link| link_overlaps_step?(link, step) }
+                             .map { |link| link.classroom_code.presence }
+                             .compact
+        return overlap_codes.max_by { |code| code.to_i } if overlap_codes.present?
+      end
+
+      codes = links.map { |link| link.classroom_code.presence }.compact
       codes.find { |code| preferred_code.present? && code.to_s == preferred_code.to_s } ||
         codes.max_by { |code| code.to_i }
+    end
+
+    def classroom_links_for(enrollment)
+      StudentEnrollmentClassroom.with_discarded.where(student_enrollment_id: enrollment.id).to_a
+    end
+
+    def enrollment_overlaps_step?(enrollment, step)
+      classroom_links_for(enrollment).any? { |link| link_overlaps_step?(link, step) }
+    end
+
+    def link_overlaps_step?(link, step)
+      return false if step.blank? || !step.respond_to?(:start_at) || !step.respond_to?(:end_at)
+
+      joined = parse_date(link.joined_at)
+      return false if joined.blank? || joined > step.end_at.to_date
+
+      left = parse_date(link.left_at)
+      return false if left.present? && left == joined
+
+      left.blank? || left >= step.start_at.to_date
+    end
+
+    def parse_date(value)
+      return if value.blank?
+
+      value.to_date
+    rescue ArgumentError, TypeError
+      nil
     end
   end
 end
