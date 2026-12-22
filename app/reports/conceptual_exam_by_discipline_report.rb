@@ -3,6 +3,8 @@
 # Uma página (ou mais, se a turma não couber) por disciplina.
 # Cada aluno aparece com o conceito recebido em cada etapa.
 class ConceptualExamByDisciplineReport < BaseReport
+  include PendingGradePostingSituationWarning::Report
+
   STUDENTS_PER_PAGE = 24
 
   def self.build(entity_configuration, unity, classroom, columns, disciplines, students_by_discipline_id, concepts)
@@ -17,6 +19,12 @@ class ConceptualExamByDisciplineReport < BaseReport
     @disciplines = disciplines
     @students_by_discipline_id = students_by_discipline_id || {}
     @concepts = concepts || {}
+
+    prepare_conceptual_pending_situation_warning(
+      @classroom,
+      @disciplines,
+      @students_by_discipline_id.values.flatten
+    )
 
     header
     body
@@ -85,6 +93,7 @@ class ConceptualExamByDisciplineReport < BaseReport
         first_section = false
 
         page_content do
+          draw_pending_situation_warning_banner
           discipline_heading(discipline)
           students_table(discipline, slice, slice_index * STUDENTS_PER_PAGE)
         end
@@ -168,6 +177,12 @@ class ConceptualExamByDisciplineReport < BaseReport
   end
 
   def footer
-    page_footer(draw_datetime: true)
+    page_footer(draw_datetime: true) do
+      repeat(:all) do
+        if pending_situation_warning?
+          draw_text(PendingGradePostingSituationWarning::FOOTER, size: 7, at: [0, 12])
+        end
+      end
+    end
   end
 end

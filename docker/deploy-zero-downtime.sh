@@ -136,7 +136,7 @@ install_post_avaliations_service() {
     return 1
   fi
 
-  chmod +x "$watch_script" "$PROJECT_DIR/script/post_avaliations_start.sh" || true
+  chmod +x "$watch_script" "$PROJECT_DIR/script/post_avaliations_start.sh" "$PROJECT_DIR/script/post_avaliations_stop.sh" || true
 
   tmp="$(mktemp)"
   sed "s|/var/www/idiario|${PROJECT_DIR}|g" "$unit_src" > "$tmp"
@@ -269,7 +269,7 @@ install_post_avaliations_service \
   || echo "  AVISO: o serviço idiario-post-avaliations não ficou ativo."
 
 echo ""
-echo "==> Reiniciando envio automático de avaliações em $NEW_SLOT..."
+echo "==> Reiniciando envio automático de avaliações em $NEW_SLOT (asc e desc)..."
 if [ -x "$PROJECT_DIR/script/post_avaliations_start.sh" ]; then
   COMPOSE_SERVICE="$NEW_SLOT" "$PROJECT_DIR/script/post_avaliations_start.sh" \
     || echo "  AVISO: o envio automático não reiniciou. Rode script/post_avaliations_start.sh."

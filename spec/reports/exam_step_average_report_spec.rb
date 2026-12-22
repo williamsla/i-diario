@@ -231,5 +231,63 @@ RSpec.describe ExamStepAverageReport, type: :report do
       expect(text).to include('Transferido')
       expect(text).not_to include('Cursando')
     end
+
+    it 'avisa que o envio das notas ainda não terminou depois do início da última etapa' do
+      allow_any_instance_of(StudentAverageCalculator).to receive(:calculate).and_return(8.0)
+      classroom = classroom_with_steps
+      classroom.calendar.classroom_steps.max_by(&:step_number).update_columns(start_at: Date.current)
+      enrollment = enroll(classroom, StudentEnrollmentStatus::STUDYING)
+
+      text = pdf_text(build_report(classroom, discipline, [enrollment]))
+
+      expect(text).to include('Cursando*')
+      expect(text).to include('envio das notas ao i-Educar ainda não terminou')
+      expect(text).to include('envio das notas ainda em andamento')
+    end
+
+    it 'omite o aviso de envio antes do início da última etapa' do
+      allow_any_instance_of(StudentAverageCalculator).to receive(:calculate).and_return(8.0)
+      classroom = classroom_with_steps
+      classroom.calendar.classroom_steps.max_by(&:step_number).update_columns(
+        start_at: Date.current + 1,
+        end_at: Date.current + 30
+      )
+      enrollment = enroll(classroom, StudentEnrollmentStatus::STUDYING)
+
+      text = pdf_text(build_report(classroom, discipline, [enrollment]))
+
+      expect(text).to include('Cursando')
+      expect(text).not_to include('Cursando*')
+      expect(text).not_to include('envio das notas ao i-Educar ainda não terminou')
+    end
+
+    it 'omite o aviso de envio quando a situação já foi atualizada' do
+      allow_any_instance_of(StudentAverageCalculator).to receive(:calculate).and_return(8.0)
+      classroom = classroom_with_steps
+      classroom.calendar.classroom_steps.max_by(&:step_number).update_columns(start_at: Date.current)
+      enrollment = enroll(classroom, StudentEnrollmentStatus::STUDYING)
+      enrollment.update!(api_code: '99')
+      allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Aprovado')
+
+      text = pdf_text(build_report(classroom, discipline, [enrollment]))
+
+      expect(text).to include('Aprovado')
+      expect(text).not_to include('envio das notas ao i-Educar ainda não terminou')
+    end
+
+    it 'mostra o aviso também na folha com recuperação semestral' do
+      allow(GeneralConfiguration).to receive(:semestral_recovery?).and_return(true)
+      allow_any_instance_of(StudentAverageCalculator).to receive(:calculate).and_return(8.0)
+      classroom = classroom_with_steps
+      classroom.calendar.classroom_steps.max_by(&:step_number).update_columns(start_at: Date.current)
+      enrollment = enroll(classroom, StudentEnrollmentStatus::STUDYING)
+
+      text = pdf_text(build_report(classroom, discipline, [enrollment]))
+
+      expect(text).to include('Semestre')
+      expect(text).to include('Cursando*')
+      expect(text).to include('envio das notas ao i-Educar ainda não terminou')
+    end
   end
 end
+

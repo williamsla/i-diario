@@ -90,7 +90,7 @@ start_posting() {
     return 0
   fi
 
-  log "[START] ${container} ativo. Disparando envio automático."
+  log "[START] ${container} ativo. Disparando envio automático asc e desc."
   COMPOSE_SERVICE="$service" "$ROOT_DIR/script/post_avaliations_start.sh" || true
 }
 

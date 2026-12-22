@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class ConceptualExamReport < BaseReport
+  include PendingGradePostingSituationWarning::Report
+
   # Acima deste limite as colunas ficam estreitas demais no layout horizontal
   HORIZONTAL_LAYOUT_MAX_DISCIPLINES = 8
 
@@ -16,6 +18,8 @@ class ConceptualExamReport < BaseReport
     @students = students
     @disciplines = disciplines
     @conceptual_exams_by_student = conceptual_exams_by_student || {}
+
+    prepare_conceptual_pending_situation_warning(@classroom, @disciplines, @students)
 
     header
     body
@@ -79,6 +83,7 @@ class ConceptualExamReport < BaseReport
       if vertical_layout?
         render_vertical_body
       else
+        draw_pending_situation_warning_banner
         render_horizontal_body
       end
     end
@@ -130,6 +135,7 @@ class ConceptualExamReport < BaseReport
 
     @students.each_with_index do |student, index|
       start_new_page if index.positive?
+      draw_pending_situation_warning_banner
 
       student_header_table = [[
         make_cell(
@@ -203,7 +209,13 @@ class ConceptualExamReport < BaseReport
   RemoteConcept = Struct.new(:value)
 
   def footer
-    page_footer(draw_datetime: true)
+    page_footer(draw_datetime: true) do
+      repeat(:all) do
+        if pending_situation_warning?
+          draw_text(PendingGradePostingSituationWarning::FOOTER, size: 7, at: [0, 12])
+        end
+      end
+    end
   end
 
   def step_label

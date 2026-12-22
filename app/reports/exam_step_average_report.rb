@@ -2,6 +2,7 @@ require 'action_view'
 
 class ExamStepAverageReport < BaseReport
   include ActionView::Helpers::NumberHelper
+  include PendingGradePostingSituationWarning::Report
 
   STUDENT_BY_PAGE_COUNT = 45
   SOCIAL_NAME_REDUCTION_FACTOR = 3
@@ -167,6 +168,8 @@ class ExamStepAverageReport < BaseReport
       )
     end
 
+    prepare_pending_situation_warning(students.values.map { |student| student[:status] })
+
     headers = build_table_headers
     students_cells = build_students_cells(students)
 
@@ -176,6 +179,7 @@ class ExamStepAverageReport < BaseReport
       data = [headers] + students_cells_slice
 
       page_content do
+        draw_pending_situation_warning_banner
         table(data, row_colors: ['FFFFFF', 'DEDEDE'], cell_style: { size: 7, padding: [2, 1, 2, 1], inline_format: true }, width: bounds.width) do |t|
           t.cells.border_width = 0.25
           t.before_rendering_page do |page|
@@ -243,19 +247,23 @@ class ExamStepAverageReport < BaseReport
         student_id: student.id,
         grade_name: grade_name_by_enrollment_id[student_enrollment.id],
         dependence: false,
-        cells: semestral_score_cells(step_scores, summary, groups, uses_conceptual, promotion_average) + [
-          make_cell(
-            content: discipline_situation_label(
-              student_enrollment,
-              summary[:final_average],
-              final_recovery,
-              uses_conceptual
-            ).to_s,
-            align: :center,
-            size: 6
-          )
-        ]
+        status: discipline_situation_label(
+          student_enrollment,
+          summary[:final_average],
+          final_recovery,
+          uses_conceptual
+        ),
+        cells: semestral_score_cells(step_scores, summary, groups, uses_conceptual, promotion_average)
       }
+    end
+
+    prepare_pending_situation_warning(students.values.map { |student| student[:status] })
+    students.each_value do |student|
+      student[:cells] << make_cell(
+        content: situation_label_for_pdf(student[:status]),
+        align: :center,
+        size: 6
+      )
     end
 
     render_score_table(semestral_headers(groups), build_semestral_rows(students, groups), students)
@@ -473,6 +481,7 @@ class ExamStepAverageReport < BaseReport
       data = [headers] + students_cells_slice
 
       page_content do
+        draw_pending_situation_warning_banner
         table(data, row_colors: ['FFFFFF', 'DEDEDE'], cell_style: { size: 7, padding: [2, 1, 2, 1], inline_format: true }, width: bounds.width) do |t|
           t.cells.border_width = 0.25
           t.before_rendering_page do |page|
@@ -540,7 +549,7 @@ class ExamStepAverageReport < BaseReport
       ].concat(value[:scores])
       student_cells << make_cell(content: localize_score(value[:final_recovery]), align: :center, background_color: 'D0D0D0')
       student_cells << make_cell(content: localize_score(value[:final_average]), align: :center, font_style: :bold, background_color: 'B0B0B0')
-      student_cells << make_cell(content: value[:status].to_s, align: :center, size: 6)
+      student_cells << make_cell(content: situation_label_for_pdf(value[:status]), align: :center, size: 6)
 
       students_cells << student_cells
       sequence += 1
@@ -1012,7 +1021,12 @@ class ExamStepAverageReport < BaseReport
         draw_text('Data:', size: 8, style: :bold, at: [450, 34])
         draw_text('________________', size: 8, at: [472, 34])
         draw_text(footer_legend, size: 7, style: :bold, at: [0, 34])
-        draw_text('* Alunos cursando dependência', size: 8, at: [0, 24]) if self.any_student_with_dependence
+        if pending_situation_warning?
+          draw_text(PendingGradePostingSituationWarning::FOOTER, size: 7, at: [0, 24])
+          draw_text('* Alunos cursando dependência', size: 8, at: [0, 16]) if self.any_student_with_dependence
+        else
+          draw_text('* Alunos cursando dependência', size: 8, at: [0, 24]) if self.any_student_with_dependence
+        end
       end
     end
   end

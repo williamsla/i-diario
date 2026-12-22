@@ -1,5 +1,7 @@
 #!/bin/bash
-# Dispara post_avaliations:init por DOMAIN no container Docker (execução única por vez).
+# Dispara post_avaliations:init por DOMAIN no container Docker.
+# Sem ORDER, inicia asc e desc. Com ORDER=asc ou ORDER=desc, inicia só essa ordem.
+# Cada domínio e ordem rodam uma vez por vez.
 #
 # Pré-requisito: stack em execução
 #   docker compose -f docker-compose.production.yml --env-file .env.production up -d
@@ -28,8 +30,9 @@ CONTAINER_NAME=""
 
 LOG_DIR="${LOG_DIR:-$ROOT_DIR/log/post_avaliations}"
 LOCK_DIR="${LOCK_DIR:-$ROOT_DIR/tmp/post_avaliations_locks}"
+PAUSE_DIR="${PAUSE_DIR:-$ROOT_DIR/tmp/post_avaliations_paused}"
 
-mkdir -p "$LOG_DIR" "$LOCK_DIR"
+mkdir -p "$LOG_DIR" "$LOCK_DIR" "$PAUSE_DIR"
 
 DOMAINS_FILE="${DOMAINS_FILE:-$ROOT_DIR/config/post_avaliations_domains}"
 
@@ -119,42 +122,61 @@ ensure_docker_running() {
 
 domain_is_running() {
   local domain="$1"
+  local order="$2"
   $COMPOSE exec -T "$COMPOSE_SERVICE" bash -c '
     set -euo pipefail
     domain="$1"
+    order="$2"
     for pid in $(pgrep -f "post_avaliations:init" 2>/dev/null || true); do
       [[ -r "/proc/${pid}/environ" ]] || continue
-      if tr "\0" "\n" < "/proc/${pid}/environ" | grep -qx "DOMAIN=${domain}"; then
+      env_dump="$(tr "\0" "\n" < "/proc/${pid}/environ")"
+      echo "$env_dump" | grep -qx "DOMAIN=${domain}" || continue
+      if echo "$env_dump" | grep -qx "ORDER=${order}"; then
+        exit 0
+      fi
+      # Processo antigo sem ORDER conta como asc.
+      if [[ "$order" == "asc" ]] && ! echo "$env_dump" | grep -q "^ORDER="; then
         exit 0
       fi
     done
     exit 1
-  ' -- "$domain"
+  ' -- "$domain" "$order"
 }
 
 start_domain() {
   local domain="$1"
+  local order="$2"
   local safe log_file lock_file
 
   safe="$(safe_name "$domain")"
-  log_file="${LOG_DIR}/${safe}.log"
-  lock_file="${LOCK_DIR}/${safe}.lock"
+  if [[ "$order" == "asc" ]]; then
+    log_file="${LOG_DIR}/${safe}.log"
+    lock_file="${LOCK_DIR}/${safe}.lock"
+  else
+    log_file="${LOG_DIR}/${safe}.${order}.log"
+    lock_file="${LOCK_DIR}/${safe}.${order}.lock"
+  fi
+
+  if [[ -f "${PAUSE_DIR}/${safe}.${order}" ]]; then
+    log "[SKIP] ${domain} ORDER=${order} — pausado por post_avaliations_stop.sh."
+    return 0
+  fi
 
   exec 9>"$lock_file"
   if ! flock -n 9; then
-    log "[SKIP] ${domain} — script já rodando para este domínio (flock)."
+    log "[SKIP] ${domain} ORDER=${order} — script já rodando para este domínio (flock)."
     return 0
   fi
 
-  if domain_is_running "$domain"; then
-    log "[SKIP] ${domain} — post_avaliations:init já em execução no container."
+  if domain_is_running "$domain" "$order"; then
+    log "[SKIP] ${domain} ORDER=${order} — post_avaliations:init já em execução no container."
     return 0
   fi
 
-  log "[START] ${domain} → ${log_file}"
+  log "[START] ${domain} ORDER=${order} → ${log_file}"
 
   nohup $COMPOSE exec -T "$COMPOSE_SERVICE" \
-    env RAILS_ENV=production DOMAIN="$domain" ORDER="${ORDER:-asc}" \
+    env RAILS_ENV=production DOMAIN="$domain" ORDER="$order" \
     bundle exec rake post_avaliations:init \
     >>"$log_file" 2>&1 &
 
@@ -165,11 +187,23 @@ start_domain() {
 resolve_container
 ensure_docker_running
 
-log "===== post_avaliations_start (${#DOMAINS[@]} domínio(s), docker/${COMPOSE_SERVICE}, ${DOMAINS_FILE}) ====="
+if [[ -n "${ORDER:-}" ]]; then
+  if [[ "$ORDER" != "asc" && "$ORDER" != "desc" ]]; then
+    log "[ERRO] ORDER deve ser asc ou desc."
+    exit 1
+  fi
+  ORDERS=("$ORDER")
+else
+  ORDERS=(asc desc)
+fi
+
+log "===== post_avaliations_start (${#DOMAINS[@]} domínio(s), ordens ${ORDERS[*]}, docker/${COMPOSE_SERVICE}, ${DOMAINS_FILE}) ====="
 
 for domain in "${DOMAINS[@]}"; do
   [[ -n "$domain" ]] || continue
-  start_domain "$domain"
+  for order in "${ORDERS[@]}"; do
+    start_domain "$domain" "$order"
+  done
 done
 
 log "===== fim ====="

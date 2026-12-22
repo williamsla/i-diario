@@ -3,6 +3,7 @@ require 'action_view'
 # Médias com Recuperação por Semestre
 class ExamRecordAllStepsAveragesReport < BaseReport
   include ActionView::Helpers::NumberHelper
+  include PendingGradePostingSituationWarning::Report
 
   STUDENT_BY_PAGE_COUNT = 40
   SOCIAL_NAME_REDUCTION_FACTOR = 3
@@ -287,6 +288,11 @@ class ExamRecordAllStepsAveragesReport < BaseReport
                   [mp_second_sem_header, rec_second_sem_header, final_second_sem_header, rec_final_header, final_average_header, situation_header]
               end
 
+    prepare_pending_situation_warning(
+      @students_enrollments.map { |student_enrollment| discipline_situations[student_enrollment.api_code.to_s].to_s }
+    )
+    draw_pending_situation_warning_banner
+
     students_data = []
     @students_enrollments.each_with_index do |student_enrollment, index|
       first_semester_step_averages = step_averages[student_enrollment.id].first(first_semester_steps.size)
@@ -344,7 +350,17 @@ class ExamRecordAllStepsAveragesReport < BaseReport
   def situation_cell(discipline_situations, student_enrollment)
     label = discipline_situations[student_enrollment.api_code.to_s].to_s
 
-    make_cell(content: label, size: 6, align: :center, valign: :center)
+    make_cell(content: situation_label_for_pdf(label), size: 6, align: :center, valign: :center)
+  end
+
+  def footer
+    page_footer(draw_datetime: true) do
+      repeat(:all) do
+        if pending_situation_warning?
+          draw_text(PendingGradePostingSituationWarning::FOOTER, size: 7, at: [0, 12])
+        end
+      end
+    end
   end
 
   def localize_score(score)
