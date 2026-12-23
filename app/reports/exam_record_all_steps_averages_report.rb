@@ -117,11 +117,6 @@ class ExamRecordAllStepsAveragesReport < BaseReport
       [first_recovery_step, second_recovery_step, two_step_recovery_step]
     )
     school_calendar_id = StepsFetcher.new(@classroom).school_calendar&.id
-    discipline_situations = StudentDisciplineSituationFromIeducarFetcher.by_enrollment(
-      @classroom,
-      @discipline,
-      @students_enrollments
-    )
 
     @students_enrollments.each do |student_enrollment|
       student_id = student_enrollment.student_id
@@ -302,7 +297,6 @@ class ExamRecordAllStepsAveragesReport < BaseReport
 
     situation_labels = @students_enrollments.each_with_object({}) do |student_enrollment, labels|
       labels[student_enrollment.id] = situation_label(
-        discipline_situations,
         student_enrollment,
         final_averages[student_enrollment.id],
         final_recoveries[student_enrollment.id]
@@ -366,11 +360,11 @@ class ExamRecordAllStepsAveragesReport < BaseReport
   end
 
 
-  def situation_label(discipline_situations, student_enrollment, final_average, final_recovery)
-    FinalRecoverySituation.after_recovery(
-      current_label: discipline_situations[student_enrollment.api_code.to_s].to_s,
+  def situation_label(student_enrollment, final_average, final_recovery)
+    DiaryDisciplineSituation.label(
       student_enrollment: student_enrollment,
       classroom: @classroom,
+      steps: @steps,
       final_average: final_average,
       final_recovery: final_recovery
     )

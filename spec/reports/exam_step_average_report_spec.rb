@@ -41,7 +41,7 @@ RSpec.describe ExamStepAverageReport, type: :report do
 
     it 'mantém uma recuperação por etapa quando a configuração semestral está desligada' do
       allow(GeneralConfiguration).to receive(:semestral_recovery?).and_return(false)
-      enrollments.first.student.update!(name: 'Ana Souza')
+      enrollments.each { |enrollment| enrollment.student.update!(name: 'Ana Souza') }
 
       text = pdf_text(build_report(classroom, discipline, enrollments))
 
@@ -51,7 +51,7 @@ RSpec.describe ExamStepAverageReport, type: :report do
 
     it 'calcula a média do semestre com as duas etapas e uma única recuperação' do
       allow(GeneralConfiguration).to receive(:semestral_recovery?).and_return(true)
-      enrollments.first.student.update!(name: 'Ana Souza')
+      enrollments.each { |enrollment| enrollment.student.update!(name: 'Ana Souza') }
       fetcher = instance_double(SchoolTermRecoveryScoresFetcher)
       allow(SchoolTermRecoveryScoresFetcher).to receive(:new).and_return(fetcher)
       allow(fetcher).to receive(:score_for) do |_student_id, step|
@@ -262,9 +262,13 @@ RSpec.describe ExamStepAverageReport, type: :report do
       expect(text).to include('Reprovado')
     end
 
-    it 'mantém cursando enquanto a matrícula segue em andamento' do
+    it 'mantém cursando antes do início da última etapa' do
       allow_any_instance_of(StudentAverageCalculator).to receive(:calculate).and_return(8.0)
       classroom = classroom_with_steps
+      classroom.calendar.classroom_steps.max_by(&:step_number).update_columns(
+        start_at: Date.current + 1,
+        end_at: Date.current + 30
+      )
       enrollment = enroll(classroom, StudentEnrollmentStatus::STUDYING)
 
       text = pdf_text(build_report(classroom, discipline, [enrollment]))
@@ -273,17 +277,22 @@ RSpec.describe ExamStepAverageReport, type: :report do
       expect(text).not_to include('Aprovado')
     end
 
-    it 'mostra a situação da disciplina vinda do i-educar' do
-      allow_any_instance_of(StudentAverageCalculator).to receive(:calculate).and_return(8.0)
+    it 'define a situação pela fórmula mesmo com o i-educar ainda no status antigo' do
+      allow_any_instance_of(StudentAverageCalculator).to receive(:calculate).and_return(4.0)
       classroom = classroom_with_steps
+      classroom.calendar.classroom_steps.max_by(&:step_number).update_columns(start_at: Date.current)
       enrollment = enroll(classroom, StudentEnrollmentStatus::STUDYING)
+      classroom.classrooms_grades.first.exam_rule.update!(
+        recovery_type: RecoveryTypes::PARALLEL,
+        average_for_promotion: 6.0
+      )
       enrollment.update!(api_code: '99')
-      allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Em exame')
+      allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Aprovado após exame')
 
       text = pdf_text(build_report(classroom, discipline, [enrollment]))
 
       expect(text).to include('Em exame')
-      expect(text).not_to include('Cursando')
+      expect(text).not_to include('Aprovado após exame')
     end
 
     it 'mostra transferido na escola em que a matrícula foi encerrada' do
@@ -299,7 +308,7 @@ RSpec.describe ExamStepAverageReport, type: :report do
       expect(text).not_to include('Cursando')
     end
 
-    it 'avisa que o envio das notas ainda não terminou depois do início da última etapa' do
+    it 'mostra aprovado pela fórmula depois do início da última etapa' do
       allow_any_instance_of(StudentAverageCalculator).to receive(:calculate).and_return(8.0)
       classroom = classroom_with_steps
       classroom.calendar.classroom_steps.max_by(&:step_number).update_columns(start_at: Date.current)
@@ -307,9 +316,9 @@ RSpec.describe ExamStepAverageReport, type: :report do
 
       text = pdf_text(build_report(classroom, discipline, [enrollment]))
 
-      expect(text).to include('Cursando*')
-      expect(text).to include('envio das notas ao i-Educar ainda não terminou')
-      expect(text).to include('envio das notas ainda em andamento')
+      expect(text).to include('Aprovado')
+      expect(text).not_to include('Cursando')
+      expect(text).not_to include('envio das notas ao i-Educar ainda não terminou')
     end
 
     it 'omite o aviso de envio antes do início da última etapa' do
@@ -342,7 +351,7 @@ RSpec.describe ExamStepAverageReport, type: :report do
       expect(text).not_to include('envio das notas ao i-Educar ainda não terminou')
     end
 
-    it 'mostra o aviso também na folha com recuperação semestral' do
+    it 'mostra aprovado pela fórmula também na folha com recuperação semestral' do
       allow(GeneralConfiguration).to receive(:semestral_recovery?).and_return(true)
       allow_any_instance_of(StudentAverageCalculator).to receive(:calculate).and_return(8.0)
       classroom = classroom_with_steps
@@ -352,8 +361,8 @@ RSpec.describe ExamStepAverageReport, type: :report do
       text = pdf_text(build_report(classroom, discipline, [enrollment]))
 
       expect(text).to include('Semestr')
-      expect(text).to include('Cursando*')
-      expect(text).to include('envio das notas ao i-Educar ainda não terminou')
+      expect(text).to include('Aprovado')
+      expect(text).not_to include('Cursando')
     end
   end
 end

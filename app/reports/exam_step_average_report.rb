@@ -750,34 +750,17 @@ class ExamStepAverageReport < BaseReport
     end
   end
 
-  # A situação vem do i-educar, na matrícula desta escola. Transferência,
-  # remanejamento e as demais saídas já chegam nessa consulta. Sem resposta,
-  # o diário mantém o cálculo local para a coluna não sair em branco.
+  # A situação sai da média calculada pela fórmula no diário.
+  # Transferência, conselho, faltas e dependência continuam os da matrícula.
   def discipline_situation_label(student_enrollment, final_average, final_recovery, uses_conceptual)
-    from_ieducar = discipline_situations[student_enrollment.api_code.to_s].to_s
-    base = from_ieducar.present? ? from_ieducar : enrollment_status_label(
-      student_enrollment,
-      final_average,
-      final_recovery,
-      uses_conceptual
-    )
-    base = 'Dependência' if dependence_enrollment_ids.include?(student_enrollment.id)
-
-    FinalRecoverySituation.after_recovery(
-      current_label: base,
+    DiaryDisciplineSituation.label(
       student_enrollment: student_enrollment,
       classroom: classroom,
+      steps: @steps,
       final_average: final_average,
       final_recovery: final_recovery,
-      uses_conceptual: uses_conceptual
-    )
-  end
-
-  def discipline_situations
-    @discipline_situations ||= StudentDisciplineSituationFromIeducarFetcher.by_enrollment(
-      classroom,
-      discipline,
-      @students_enrollments
+      uses_conceptual: uses_conceptual,
+      dependence: dependence_enrollment_ids.include?(student_enrollment.id)
     )
   end
 

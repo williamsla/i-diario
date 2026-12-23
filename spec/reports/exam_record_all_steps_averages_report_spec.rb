@@ -2,7 +2,7 @@ require 'rails_helper'
 require 'pdf/reader'
 
 RSpec.describe ExamRecordAllStepsAveragesReport, type: :report do
-  it 'avisa que o envio das notas ainda não terminou depois do início da última etapa' do
+  it 'mostra aprovado pela fórmula depois do início da última etapa' do
     entity_configuration = create(:entity_configuration)
     discipline = create(:discipline, api_code: '30')
     classroom = create(
@@ -30,9 +30,9 @@ RSpec.describe ExamRecordAllStepsAveragesReport, type: :report do
     )
     text = PDF::Reader.new(StringIO.new(report.render)).pages.map(&:text).join("\n")
 
-    expect(text).to include('Cursando*')
-    expect(text).to include('envio das notas ao i-Educar ainda não terminou')
-    expect(text).to include('envio das notas ainda em andamento')
+    expect(text).to include('Aprovado')
+    expect(text).not_to include('Cursando')
+    expect(text).not_to include('envio das notas ao i-Educar ainda não terminou')
   end
 
   describe 'situação depois da recuperação final' do
@@ -133,7 +133,7 @@ RSpec.describe ExamRecordAllStepsAveragesReport, type: :report do
       expect(text).not_to include('Cursando')
     end
 
-    it 'mantém cursando enquanto a recuperação final não foi lançada' do
+    it 'aprova pela fórmula mesmo sem recuperação final quando a média já alcança a promoção' do
       enrollment.student.update!(name: 'Ana Souza')
       update_classroom_rules(
         recovery_type: RecoveryTypes::PARALLEL,
@@ -142,14 +142,15 @@ RSpec.describe ExamRecordAllStepsAveragesReport, type: :report do
         average_formula: 'Se / Et',
         average_for_promotion: 6.0
       )
+      classroom.calendar.classroom_steps.max_by(&:step_number).update_columns(start_at: Date.current)
       enrollment.update!(api_code: '99', status: StudentEnrollmentStatus::STUDYING)
       allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Cursando')
       stub_student_scores({ 1 => 8.0, 2 => 7.0 }, nil)
 
       text = render_report
 
-      expect(text).to include('Cursando')
-      expect(text).not_to include('Aprovado')
+      expect(text).to include('Aprovado')
+      expect(text).not_to include('Cursando')
       expect(text).not_to include('Reprovado')
     end
   end

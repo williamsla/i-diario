@@ -2,7 +2,7 @@ require 'rails_helper'
 require 'pdf/reader'
 
 RSpec.describe ExamRecordAllStepsAveragesAdaptiveReport, type: :report do
-  it 'exibe a situação da disciplina vinda do i-educar' do
+  it 'exibe a situação calculada pela média da fórmula' do
     entity_configuration = create(:entity_configuration)
     discipline = create(:discipline, api_code: '30')
     classroom = create(
@@ -11,6 +11,7 @@ RSpec.describe ExamRecordAllStepsAveragesAdaptiveReport, type: :report do
       :with_student_enrollment_classroom,
       year: Date.current.year
     )
+    classroom.calendar.classroom_steps.max_by(&:step_number).update_columns(start_at: Date.current)
     enrollment = classroom.student_enrollment_classrooms.first.student_enrollment
     enrollment.update!(api_code: '99')
 
@@ -34,7 +35,7 @@ RSpec.describe ExamRecordAllStepsAveragesAdaptiveReport, type: :report do
     expect(text).to include(enrollment.student.name)
   end
 
-  it 'avisa que o envio das notas ainda não terminou depois do início da última etapa' do
+  it 'mostra aprovado pela fórmula depois do início da última etapa' do
     entity_configuration = create(:entity_configuration)
     discipline = create(:discipline, api_code: '30')
     classroom = create(
@@ -62,9 +63,9 @@ RSpec.describe ExamRecordAllStepsAveragesAdaptiveReport, type: :report do
     )
     text = PDF::Reader.new(StringIO.new(report.render)).pages.map(&:text).join("\n")
 
-    expect(text).to include('Cursando*')
-    expect(text).to include('envio das notas ao i-Educar ainda não terminou')
-    expect(text).to include('envio das notas ainda em andamento')
+    expect(text).to include('Aprovado')
+    expect(text).not_to include('Cursando')
+    expect(text).not_to include('envio das notas ao i-Educar ainda não terminou')
   end
 
   describe 'média final com a fórmula do i-Educar' do
@@ -145,7 +146,7 @@ RSpec.describe ExamRecordAllStepsAveragesAdaptiveReport, type: :report do
       expect(text).not_to include('Cursando')
     end
 
-    it 'mantém cursando enquanto a recuperação final não foi lançada' do
+    it 'coloca em exame enquanto a recuperação final não foi lançada' do
       enrollment.student.update!(name: 'Ana Souza')
       update_classroom_rules(
         recovery_type: RecoveryTypes::PARALLEL,
@@ -154,6 +155,7 @@ RSpec.describe ExamRecordAllStepsAveragesAdaptiveReport, type: :report do
         average_formula: 'Se / Et',
         average_for_promotion: 6.0
       )
+      classroom.calendar.classroom_steps.max_by(&:step_number).update_columns(start_at: Date.current)
       enrollment.update!(api_code: '99', status: StudentEnrollmentStatus::STUDYING)
       allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Cursando')
       stub_student_scores(nil)
@@ -162,7 +164,7 @@ RSpec.describe ExamRecordAllStepsAveragesAdaptiveReport, type: :report do
 
       text = render_report
 
-      expect(text).to include('Cursando')
+      expect(text).to include('Em exame')
       expect(text).not_to include('Aprovado')
       expect(text).not_to include('Reprovado')
     end
