@@ -26,8 +26,12 @@ $REDIS_DB = ConnectionPool.new(size: 10, timeout: 5) do
 end
 
 # --- Sidekiq com pool maior ---
+# O Sidekiq exige pool Redis >= concorrência + 2.
+sidekiq_concurrency = Integer(ENV.fetch("SIDEKIQ_CONCURRENCY", "25"))
+sidekiq_redis_pool = [sidekiq_concurrency + 5, 25].max
+
 Sidekiq.configure_server do |config|
-  config.redis = config_redis_sidekiq.merge(size: 25) # Pool maior para o servidor
+  config.redis = config_redis_sidekiq.merge(size: sidekiq_redis_pool)
 end
 
 Sidekiq.configure_client do |config|
