@@ -1,5 +1,4 @@
 require 'hexapdf'
-require 'tempfile'
 
 class DiaryCoverReport < BaseReport
     def self.build(pdfTarget, entity_configuration, unity, classroom, discipline, teacher, year)
@@ -82,18 +81,11 @@ class DiaryCoverReport < BaseReport
       logo_io = @entity_configuration.logo_io_for_report
       return if logo_io.blank?
 
-      extension = File.extname(@entity_configuration.logo.identifier.to_s)
-      extension = '.img' if extension.blank?
-
-      # O HexaPDF 0.15 não reconhece a imagem quando recebe um StringIO.
-      # O caminho em disco, aberto em binário, é o que a capa já usava.
-      Tempfile.create(['diary-cover-logo', extension]) do |file|
-        file.binmode
-        file.write(logo_io.read)
-        file.flush
-        logo_io.rewind
-        canvas.image(file.path, at: [250, 670], width: 70, height: 70)
-      end
+      # O HexaPDF lê o PNG de novo na hora de gravar o PDF. O IO precisa
+      # continuar aberto e com os bytes da logo até essa gravação.
+      logo_io.rewind
+      canvas.image(logo_io, at: [250, 670], width: 70, height: 70)
+      logo_io.rewind
     end
 
     def calculate_xposition_to_center(text_size, line_size)

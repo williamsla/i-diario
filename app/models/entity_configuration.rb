@@ -48,12 +48,15 @@ class EntityConfiguration < ApplicationRecord
   # Retorna um IO reutilizável do logo para relatórios Prawn/HexaPDF.
   # Evita baixar/abrir o arquivo em cada seção do diário.
   def logo_io_for_report
-    return if logo.blank? || logo.file.blank?
+    identifier = logo_identifier_for_report
+    return if identifier.blank?
 
-    io = ReportQueryCache.fetch([:entity_logo_io, id, logo.identifier, logo.url]) do
+    restore_logo_from_store!(identifier)
+
+    io = ReportQueryCache.fetch([:entity_logo_io, id, identifier]) do
       require 'stringio' unless defined?(StringIO)
 
-      data = logo.read
+      data = read_logo_binary
       next if data.blank?
 
       data = data.dup.force_encoding(Encoding::ASCII_8BIT)
@@ -66,5 +69,39 @@ class EntityConfiguration < ApplicationRecord
   rescue StandardError => error
     Rails.logger.error("Não conseguiu ler a logo da entidade: #{error.class}: #{error.message}")
     nil
+  end
+
+  private
+
+  def logo_identifier_for_report
+    self[:logo].presence || logo.try(:identifier).presence
+  end
+
+  # O cache da EntityConfiguration pode devolver o uploader sem o arquivo aberto.
+  def restore_logo_from_store!(identifier)
+    return if logo.file.present?
+
+    logo.retrieve_from_store!(identifier)
+  rescue StandardError
+    nil
+  end
+
+  def read_logo_binary
+    data = logo.read
+    return data if data.present?
+
+    path = logo.path.to_s
+    return File.binread(path) if path.present? && File.file?(path)
+
+    url = logo.url.to_s
+    return if url.blank?
+
+    if url =~ %r{\Ahttps?://}i
+      require 'open-uri'
+      open(url, 'rb', &:read)
+    else
+      public_path = Rails.root.join('public', url.sub(%r{\A/}, '').split('?').first)
+      File.binread(public_path) if File.file?(public_path)
+    end
   end
 end

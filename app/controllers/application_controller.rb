@@ -153,8 +153,9 @@ class ApplicationController < ActionController::Base
   end
 
   def current_entity_configuration
-    cache_key = "EntityConfiguration##{current_entity.id}"
-    @current_entity_configuration ||= Rails.cache.fetch(cache_key, expires_in: 1.day) { EntityConfiguration.first }
+    # Não guardar o registro no Rails.cache: o uploader da logo não volta
+    # com o arquivo aberto depois do Marshal, e os relatórios saem sem o brasão.
+    @current_entity_configuration ||= EntityConfiguration.first
   end
   helper_method :current_entity_configuration
 

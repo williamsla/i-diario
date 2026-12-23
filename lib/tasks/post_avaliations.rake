@@ -24,45 +24,9 @@ namespace :post_avaliations do
       end
     end
 
-    def counting_started_postings(connection)
-      connection.select_value("SELECT count(iaep.id)
-                                FROM public.ieducar_api_exam_postings iaep
-                                WHERE iaep.status = '#{ApiSynchronizationStatus::STARTED}'")
-    end
-
-    def cancel_started_postings(connection)
-      connection.execute("UPDATE public.ieducar_api_exam_postings 
-                            SET status = '#{ApiSynchronizationStatus::ERROR}' 
-                            WHERE status = '#{ApiSynchronizationStatus::STARTED}'")
-      puts "\t\t\t cancelando envios que estão em andamento"
-    end
-
     def is_dawn?
       current_time = Time.current
       current_time.hour < 6
-    end
-
-    def validate_started_postings(connection)
-      time_waiting_finish_postings = 5.minutes
-      maximum_waiting_time = 2 * time_waiting_finish_postings
-      time_awaited = 0
-
-      loop do
-        qtd_postings = counting_started_postings(connection)
-        if qtd_postings > 10
-          
-          puts "\t\t\t aguardando #{time_waiting_finish_postings} minutos para diminuir quantidade de envios"
-          sleep(time_waiting_finish_postings)
-          time_awaited += time_waiting_finish_postings
-
-          if time_awaited > maximum_waiting_time
-            cancel_started_postings(connection)
-            break
-          end
-        else
-          break
-        end
-      end
     end
 
     def sync(entity, step, post_type, author, teacher)
@@ -228,9 +192,7 @@ namespace :post_avaliations do
                     if last_post == nil or last_change > last_post
 
                         has_change = true
-                        
-                        validate_started_postings(connection)
-                        
+
                         puts "\t\t etapa #{step.step_number} #{postType.first}: última_mudança #{last_change} X último_envio #{last_post}"
                         
                         posting_id = sync(entity, step, postType.last, @admin_user, teacher)
@@ -257,13 +219,7 @@ namespace :post_avaliations do
                             break 
                           elsif waited >= max_wait
                             do_break_teacher_loop = true # deve abandonar o loop do professor
-
-                            posting.add_error!(
-                              I18n.t('ieducar_api.error.messages.post_error'),
-                              'Processo parado pelo sistema pois demorou mais que o esperado.'
-                            )
-                            posting.finish!
-
+                            puts "\t\t\t posting id #{posting_id} segue em andamento; passando para o próximo professor"
                             break
                           end
                         end
