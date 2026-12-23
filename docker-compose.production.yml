@@ -94,14 +94,14 @@ services:
     image: container-registry.br-ne1.magalu.cloud/idiario/idiario-app:${TAG:?defina TAG}
     container_name: idiario-sidekiq-prod
     command:
-      ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml", "-e", "production", "-c", "30"]
+      ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml", "-e", "production", "-c", "40"]
     volumes:
       - ./config/secrets.yml:/app/config/secrets.yml:ro
     environment:
       <<: *app_env
       RUN_DB_MIGRATE_ON_START: "0"
-      DATABASE_POOL: "35"
-      SIDEKIQ_CONCURRENCY: "30"
+      DATABASE_POOL: "45"
+      SIDEKIQ_CONCURRENCY: "40"
     depends_on:
       redis:
         condition: service_started
