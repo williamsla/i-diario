@@ -341,11 +341,24 @@ class StudentReportCard
     return if raw.nil?
 
     recovery = final_recovery_by_discipline[rows.first[:discipline_id]]
-    if recovery.present? && recovery.to_f > raw.to_f
-      raw = use_semestral_average? ? (recovery.to_f + raw.to_f) / 2.0 : recovery.to_f
+    step_scores = rows.map { |row| row[:score] }
+    recoveries = {}
+    rows.each do |row|
+      recoveries[row[:step_number]] = step_recovery_scores[[row[:discipline_id], row[:step_number]]]
     end
 
-    round_average(raw)
+    result = FinalAverageCalculator.new(
+      classroom: classroom,
+      exam_rule: exam_rule,
+      step_scores: step_scores,
+      step_recoveries: recoveries,
+      final_recovery: recovery,
+      student_id: student.id,
+      discipline_id: rows.first[:discipline_id],
+      steps: steps
+    ).calculate
+
+    result.final_average
   end
 
   def use_semestral_average?

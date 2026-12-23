@@ -91,6 +91,7 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
     students = {}
     step_averages = {}
     step_recoveries = {}
+    stage_averages = {}
     final_recoveries = {}
     final_averages = {}
 
@@ -118,9 +119,9 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
       # Calcular médias de cada etapa
       step_averages[student_enrollment.id] = []
       step_recoveries[student_enrollment.id] = []
-      step_averages_with_recovery = []
-      
-      @steps.each_with_index do |step, step_index|
+      recoveries_by_step = {}
+
+      @steps.each do |step|
         average = ClassCouncilAverageCalculator.new(
           student: student,
           classroom: @classroom,
@@ -131,12 +132,7 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
 
         step_recovery_score = recovery_scores.score_for(student_id, step)
         step_recoveries[student_enrollment.id] << step_recovery_score
-        
-        # Aplicar recuperação de etapa na média usando SchoolTermAverageCalculator
-        # Isso garante que a recuperação seja aplicada corretamente conforme a regra da turma
-        recovery_score_for_calc = step_recovery_score.present? ? calculate_recovery_score(student_id, step_recovery_score, step) : nil
-        average_with_recovery = SchoolTermAverageCalculator.new(@classroom).calculate(average, recovery_score_for_calc)
-        step_averages_with_recovery << average_with_recovery
+        recoveries_by_step[step.step_number] = step_recovery_score
       end
 
       # Buscar recuperação final
@@ -154,17 +150,25 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
       end
       final_recoveries[student_enrollment.id] = final_recovery_score
 
-      # Calcular média final usando as médias já ajustadas pelas recuperações de etapa
-      # Notas vazias são consideradas como 0
-      all_step_averages = step_averages_with_recovery.map { |v| v.to_f }
-      final_average = all_step_averages.any? ? (all_step_averages.sum.to_f / @steps.size.to_f) : nil
-      
-      # Aplicar recuperação final se houver
-      if final_recovery_score.present? && final_recovery_score.to_f > (final_average || 0).to_f
-        final_average = final_recovery_score.to_f
+      exam_rule = ExamRuleFetcher.fetch(@classroom, student) || @classroom.first_exam_rule
+      result = FinalAverageCalculator.new(
+        classroom: @classroom,
+        exam_rule: exam_rule,
+        step_scores: step_averages[student_enrollment.id],
+        step_recoveries: recoveries_by_step,
+        final_recovery: final_recovery_score,
+        student_id: student_id,
+        discipline_id: @discipline.id,
+        steps: @steps
+      ).calculate
+
+      stage_averages[student_enrollment.id] = result.stage_average
+      final_averages[student_enrollment.id] = result.final_average
+      if exam_rule.try(:recovery_formula_expression).present?
+        @recovery_formula_legend = exam_rule.recovery_formula_expression
+      else
+        @recovery_formula_legend ||= result.formula
       end
-      
-      final_averages[student_enrollment.id] = final_average ? ScoreRounder.new(@classroom, RoundedAvaliations::NUMERICAL_EXAM, @steps.last).round(final_average) : nil
     end
 
     # Construir tabela com recuperação por etapa
@@ -180,17 +184,25 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
     end
 
     # Headers finais
+    stage_average_header = make_cell(content: "Média\netapas", size: 7, font_style: :bold, background_color: SEMESTER_AVG_BG_COLOR, align: :center, valign: :center)
     rec_final_header = make_cell(content: "Rec\nFinal", size: 7, font_style: :bold, background_color: SEMESTER_AVG_BG_COLOR, align: :center, valign: :center)
     final_average_header = make_cell(content: "Média\nFinal", size: 7, font_style: :bold, background_color: FINAL_AVG_BG_COLOR, align: :center, valign: :center)
     situation_header = make_cell(content: "Situação", size: 7, font_style: :bold, background_color: 'FFFFFF', align: :center, valign: :center)
 
-    headers = [sequential_number_header, student_name_header] + 
+    headers = [sequential_number_header, student_name_header] +
               step_headers +
-              [rec_final_header, final_average_header, situation_header]
+              [stage_average_header, rec_final_header, final_average_header, situation_header]
 
-    prepare_pending_situation_warning(
-      @students_enrollments.map { |student_enrollment| discipline_situations[student_enrollment.api_code.to_s].to_s }
-    )
+    situation_labels = @students_enrollments.each_with_object({}) do |student_enrollment, labels|
+      labels[student_enrollment.id] = situation_label(
+        discipline_situations,
+        student_enrollment,
+        final_averages[student_enrollment.id],
+        final_recoveries[student_enrollment.id]
+      )
+    end
+
+    prepare_pending_situation_warning(situation_labels.values)
     draw_pending_situation_warning_banner
 
     students_data = []
@@ -212,9 +224,10 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
       final_recovery = final_recoveries[student_enrollment.id]
       final_average = final_averages[student_enrollment.id]
       
+      row << make_cell(content: localize_score(stage_averages[student_enrollment.id]), size: 7, align: :center, background_color: SEMESTER_AVG_BG_COLOR)
       row << make_cell(content: localize_score(final_recovery), size: 7, align: :center, background_color: SEMESTER_AVG_BG_COLOR)
       row << make_cell(content: localize_score(final_average), size: 7, align: :center, font_style: :bold, background_color: FINAL_AVG_BG_COLOR)
-      row << situation_cell(discipline_situations, student_enrollment)
+      row << situation_cell(situation_labels[student_enrollment.id])
 
       students_data << row
     end
@@ -229,30 +242,36 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
   end
 
 
-  def calculate_recovery_score(student_id, score, step)
-    ComplementaryExamCalculator.new(
-      [AffectedScoreTypes::STEP_RECOVERY_SCORE, AffectedScoreTypes::BOTH],
-      student_id,
-      @discipline.id,
-      @classroom.id,
-      step
-    ).calculate(score)
+  def situation_label(discipline_situations, student_enrollment, final_average, final_recovery)
+    FinalRecoverySituation.after_recovery(
+      current_label: discipline_situations[student_enrollment.api_code.to_s].to_s,
+      student_enrollment: student_enrollment,
+      classroom: @classroom,
+      final_average: final_average,
+      final_recovery: final_recovery
+    )
   end
 
-  def situation_cell(discipline_situations, student_enrollment)
-    label = discipline_situations[student_enrollment.api_code.to_s].to_s
-
+  def situation_cell(label)
     make_cell(content: situation_label_for_pdf(label), size: 6, align: :center, valign: :center)
   end
 
   def footer
     page_footer(draw_datetime: true) do
       repeat(:all) do
+        legend = final_average_formula_legend
+        draw_text(legend, size: 7, at: [0, 22]) if legend.present?
         if pending_situation_warning?
           draw_text(PendingGradePostingSituationWarning::FOOTER, size: 7, at: [0, 12])
         end
       end
     end
+  end
+
+  def final_average_formula_legend
+    return if @recovery_formula_legend.blank?
+
+    "Média Final: #{@recovery_formula_legend}  |  Se = soma das etapas, Et = total de etapas, Rc = recuperação final"
   end
 
   def localize_score(score)

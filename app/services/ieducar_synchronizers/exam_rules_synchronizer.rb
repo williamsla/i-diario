@@ -36,6 +36,11 @@ class ExamRulesSynchronizer < BaseSynchronizer
         exam_rule.parallel_exams_calculation_type =
           exam_rule_record.tipo_calculo_recuperacao_paralela.to_i ||
           ParallelExamsCalculationTypes::SUBSTITUTION
+        exam_rule.formula_media_api_code = exam_rule_record.formula_media_id
+        exam_rule.formula_recovery_api_code = exam_rule_record.formula_recuperacao_id
+        exam_rule.average_formula = exam_rule_record.formula_media
+        exam_rule.recovery_formula = exam_rule_record.formula_recuperacao
+        exam_rule.recovery_formula_replace_lowest = truthy?(exam_rule_record.substitui_menor_nota_rc)
 
         if exam_rule.changed?
           exam_rule.save!
@@ -52,6 +57,10 @@ class ExamRulesSynchronizer < BaseSynchronizer
     end
 
     update_differentiated_exam_rules(differentiated_exam_rules)
+  end
+
+  def truthy?(value)
+    ['1', 't', 'true', 'T', 'TRUE'].include?(value.to_s)
   end
 
   def update_differentiated_exam_rules(differentiated_exam_rules)

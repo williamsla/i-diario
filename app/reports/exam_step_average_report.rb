@@ -123,6 +123,7 @@ class ExamStepAverageReport < BaseReport
         scores: [],
         scores_number: [],
         recoveries: [],
+        recoveries_by_step: {},
         scores_with_recovery: []
       }
 
@@ -140,14 +141,7 @@ class ExamStepAverageReport < BaseReport
         students[student_enrollment.id][:recoveries] << recovery_score
         students[student_enrollment.id][:scores] << score_cell(score, school_calendar_step, uses_conceptual, recovery_average)
         students[student_enrollment.id][:scores] << recovery_cell(recovery_score)
-
-        unless uses_conceptual
-          recovery_for_calc = if recovery_score.present?
-                                calculate_recovery_score(student.id, recovery_score, school_calendar_step)
-                              end
-          average_with_recovery = SchoolTermAverageCalculator.new(classroom).calculate(score, recovery_for_calc)
-          students[student_enrollment.id][:scores_with_recovery] << average_with_recovery
-        end
+        students[student_enrollment.id][:recoveries_by_step][school_calendar_step.step_number] = recovery_score
       end
 
       final_recovery = uses_conceptual ? nil : final_recovery_scores[student.id]
@@ -155,10 +149,12 @@ class ExamStepAverageReport < BaseReport
       students[student_enrollment.id][:final_average] = if uses_conceptual
                                                           nil
                                                         else
-                                                          calculate_final_average(
-                                                            students[student_enrollment.id][:scores_with_recovery],
+                                                          final_average_result(
+                                                            student,
+                                                            students[student_enrollment.id][:scores_number],
+                                                            students[student_enrollment.id][:recoveries_by_step],
                                                             final_recovery
-                                                          )
+                                                          ).final_average
                                                         end
       students[student_enrollment.id][:status] = discipline_situation_label(
         student_enrollment,
@@ -325,22 +321,32 @@ class ExamStepAverageReport < BaseReport
       }
     end
 
-    year_raw = if groups.size == 1
-                 semester_finals.first
-               else
-                 rounded_semesters = semester_finals.map { |value| round_semestral_score(value) || 0 }
-                 rounded_semesters.sum.to_f / rounded_semesters.size
-               end
-    final_raw = year_raw
-    if final_recovery.present? && year_raw.present? && final_recovery.to_f > year_raw.to_f
-      final_raw = (final_recovery.to_f + year_raw.to_f) / 2.0
-    end
+    result = FinalAverageCalculator.new(
+      classroom: classroom,
+      exam_rule: classroom.first_exam_rule_with_recovery || classroom.first_exam_rule,
+      step_scores: step_scores,
+      step_recoveries: semestral_recoveries_by_step(recovery_scores, student_id, groups),
+      final_recovery: final_recovery,
+      student_id: student_id,
+      discipline_id: discipline.id,
+      steps: @steps
+    ).calculate
+    @recovery_formula_legend = result.formula if result.formula.present?
 
     {
       columns: columns,
       final_recovery: final_recovery,
-      final_average: round_semestral_score(final_raw)
+      final_average: result.final_average
     }
+  end
+
+  def semestral_recoveries_by_step(recovery_scores, student_id, groups)
+    groups.each_with_object({}) do |group, recoveries|
+      step = group[:recovery_step]
+      next if step.blank?
+
+      recoveries[step.step_number] = semester_recovery_score(recovery_scores, student_id, group)
+    end
   end
 
   def empty_semestral_summary(groups)
@@ -661,21 +667,20 @@ class ExamStepAverageReport < BaseReport
     make_cell(content: localize_score(recovery_score), align: :center, background_color: 'F0F0F0')
   end
 
-  def calculate_final_average(scores_with_recovery, final_recovery)
-    numeric_scores = scores_with_recovery.select { |value| value.is_a?(Numeric) }
-    return nil if numeric_scores.empty? && final_recovery.blank?
-
-    final_average = if numeric_scores.any?
-                      numeric_scores.sum.to_f / @steps.size.to_f
-                    end
-
-    if final_recovery.present? && final_recovery.to_f > (final_average || 0).to_f
-      final_average = final_recovery.to_f
-    end
-
-    return nil if final_average.blank?
-
-    ScoreRounder.new(classroom, RoundedAvaliations::NUMERICAL_EXAM, @steps.last).round(final_average)
+  def final_average_result(student, step_scores, recoveries_by_step, final_recovery)
+    exam_rule = ExamRuleFetcher.fetch(classroom, student) || classroom.first_exam_rule
+    result = FinalAverageCalculator.new(
+      classroom: classroom,
+      exam_rule: exam_rule,
+      step_scores: step_scores,
+      step_recoveries: recoveries_by_step,
+      final_recovery: final_recovery,
+      student_id: student.id,
+      discipline_id: discipline.id,
+      steps: @steps
+    ).calculate
+    @recovery_formula_legend = exam_rule.try(:recovery_formula_expression).presence || result.formula
+    result
   end
 
   def load_step_recovery_scores
@@ -750,9 +755,22 @@ class ExamStepAverageReport < BaseReport
   # o diário mantém o cálculo local para a coluna não sair em branco.
   def discipline_situation_label(student_enrollment, final_average, final_recovery, uses_conceptual)
     from_ieducar = discipline_situations[student_enrollment.api_code.to_s].to_s
-    return from_ieducar if from_ieducar.present?
+    base = from_ieducar.present? ? from_ieducar : enrollment_status_label(
+      student_enrollment,
+      final_average,
+      final_recovery,
+      uses_conceptual
+    )
+    base = 'Dependência' if dependence_enrollment_ids.include?(student_enrollment.id)
 
-    enrollment_status_label(student_enrollment, final_average, final_recovery, uses_conceptual)
+    FinalRecoverySituation.after_recovery(
+      current_label: base,
+      student_enrollment: student_enrollment,
+      classroom: classroom,
+      final_average: final_average,
+      final_recovery: final_recovery,
+      uses_conceptual: uses_conceptual
+    )
   end
 
   def discipline_situations
@@ -1021,6 +1039,9 @@ class ExamStepAverageReport < BaseReport
         draw_text('Data:', size: 8, style: :bold, at: [450, 34])
         draw_text('________________', size: 8, at: [472, 34])
         draw_text(footer_legend, size: 7, style: :bold, at: [0, 34])
+        if @recovery_formula_legend.present?
+          draw_text("Média Final: #{@recovery_formula_legend}", size: 7, at: [0, 44])
+        end
         if pending_situation_warning?
           draw_text(PendingGradePostingSituationWarning::FOOTER, size: 7, at: [0, 24])
           draw_text('* Alunos cursando dependência', size: 8, at: [0, 16]) if self.any_student_with_dependence

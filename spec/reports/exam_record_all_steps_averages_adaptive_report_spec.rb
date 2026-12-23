@@ -66,4 +66,126 @@ RSpec.describe ExamRecordAllStepsAveragesAdaptiveReport, type: :report do
     expect(text).to include('envio das notas ao i-Educar ainda não terminou')
     expect(text).to include('envio das notas ainda em andamento')
   end
+
+  describe 'média final com a fórmula do i-Educar' do
+    let(:entity_configuration) { create(:entity_configuration) }
+    let(:discipline) { create(:discipline, api_code: '30') }
+    let(:classroom) do
+      create(
+        :classroom,
+        :with_classroom_four_bimester_steps,
+        :score_type_numeric,
+        :with_student_enrollment_classroom,
+        year: Date.current.year
+      )
+    end
+    let(:enrollment) { classroom.student_enrollment_classrooms.first.student_enrollment }
+
+    def render_report
+      report = described_class.build(
+        entity_configuration,
+        create(:teacher),
+        classroom.year,
+        classroom,
+        discipline,
+        classroom.calendar.classroom_steps.to_a,
+        [enrollment]
+      )
+      PDF::Reader.new(StringIO.new(report.render)).pages.map(&:text).join("\n")
+    end
+
+    def stub_student_scores(final_recovery)
+      scores = { 1 => 4.0, 2 => 3.0, 3 => 5.0, 4 => 6.0 }
+      recoveries = { 1 => 3.5, 2 => 4.0, 3 => 7.0 }
+
+      allow_any_instance_of(ClassCouncilAverageCalculator).to receive(:calculate) do |calculator|
+        scores[calculator.instance_variable_get(:@step).step_number]
+      end
+      fetcher = instance_double(SchoolTermRecoveryScoresFetcher)
+      allow(SchoolTermRecoveryScoresFetcher).to receive(:new).and_return(fetcher)
+      allow(fetcher).to receive(:score_for) do |_student_id, step|
+        recoveries[step.step_number]
+      end
+      allow(AverageFormulaResolver).to receive(:ensure_for) { |rule| rule }
+
+      recovery_student = double(score: final_recovery)
+      recovery_record = double(
+        recovery_diary_record: double(students: double(find_by: recovery_student))
+      )
+      allow(FinalRecoveryDiaryRecord).to receive_message_chain(:joins, :where, :where, :where, :first)
+        .and_return(recovery_record)
+    end
+
+    def update_classroom_rules(attributes)
+      exam_rule_ids = ClassroomsGrade.where(classroom_id: classroom.id).pluck(:exam_rule_id)
+      ExamRule.where(id: exam_rule_ids).find_each do |exam_rule|
+        exam_rule.update!(attributes)
+      end
+    end
+
+    it 'aplica a fórmula de Igaci e mostra a média das etapas' do
+      enrollment.student.update!(name: 'Ana Souza')
+      update_classroom_rules(
+        recovery_type: RecoveryTypes::PARALLEL,
+        parallel_exams_calculation_type: ParallelExamsCalculationTypes::SUBSTITUTION,
+        recovery_formula: 'Rc > (Se/Et) ? Rc : (Se/Et)',
+        average_formula: 'Se / Et'
+      )
+      enrollment.update!(api_code: '99', status: StudentEnrollmentStatus::STUDYING)
+      allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Cursando')
+      stub_student_scores(6.5)
+
+      text = render_report
+
+      expect(text).to include('Média')
+      expect(text).to include('5,2')
+      expect(text).to include('6,5')
+      expect(text).to include('Rc > (Se/Et) ? Rc : (Se/Et)')
+      expect(text).to include('Aprovado')
+      expect(text).not_to include('Cursando')
+    end
+
+    it 'mantém cursando enquanto a recuperação final não foi lançada' do
+      enrollment.student.update!(name: 'Ana Souza')
+      update_classroom_rules(
+        recovery_type: RecoveryTypes::PARALLEL,
+        parallel_exams_calculation_type: ParallelExamsCalculationTypes::SUBSTITUTION,
+        recovery_formula: 'Rc > (Se/Et) ? Rc : (Se/Et)',
+        average_formula: 'Se / Et',
+        average_for_promotion: 6.0
+      )
+      enrollment.update!(api_code: '99', status: StudentEnrollmentStatus::STUDYING)
+      allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Cursando')
+      stub_student_scores(nil)
+      allow(FinalRecoveryDiaryRecord).to receive_message_chain(:joins, :where, :where, :where, :first)
+        .and_return(nil)
+
+      text = render_report
+
+      expect(text).to include('Cursando')
+      expect(text).not_to include('Aprovado')
+      expect(text).not_to include('Reprovado')
+    end
+
+    it 'não troca a média final pela recuperação quando a regra ainda não tem fórmula' do
+      enrollment.student.update!(name: 'Ana Souza')
+      update_classroom_rules(
+        recovery_type: RecoveryTypes::PARALLEL,
+        parallel_exams_calculation_type: ParallelExamsCalculationTypes::SUBSTITUTION,
+        recovery_formula: nil,
+        average_formula: nil
+      )
+      enrollment.update!(api_code: '99', status: StudentEnrollmentStatus::STUDYING)
+      allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Cursando')
+      stub_student_scores(6.5)
+
+      text = render_report
+
+      expect(text).to include('5,2')
+      expect(text).to include('6,5')
+      expect(text).not_to include('Rc > (Se/Et)')
+      expect(text).to include('Reprovado')
+    end
+  end
 end
+

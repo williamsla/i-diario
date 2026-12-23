@@ -50,6 +50,13 @@ synchronizers:
       ExamRulesSynchronizer
     ]
   -
+    klass: AverageFormulasSynchronizer
+    by_year: false
+    by_unity: false
+    dependents: [
+      ExamRulesSynchronizer
+    ]
+  -
     klass: DisciplinesSynchronizer
     by_year: false
     by_unity: false
@@ -91,7 +98,8 @@ synchronizers:
     ]
     dependencies: [
       UnityParamsSynchronizer,
-      RoundingTablesSynchronizer
+      RoundingTablesSynchronizer,
+      AverageFormulasSynchronizer
     ]
   -
     klass: RecoveryExamRulesSynchronizer

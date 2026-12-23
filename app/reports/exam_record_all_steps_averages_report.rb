@@ -232,12 +232,24 @@ class ExamRecordAllStepsAveragesReport < BaseReport
         semester_averages[student_enrollment.id] = round_score(semester_average_raw)
       end
 
-      final_average = semester_average_raw
-      if final_recovery_score.present? && final_recovery_score.to_f > final_average.to_f
-        final_average = (final_recovery_score.to_f + final_average.to_f) / 2.0
-      end
+      recoveries_by_step = {}
+      recoveries_by_step[first_recovery_step.step_number] = rec_first_semester_score if first_recovery_step
+      recoveries_by_step[second_recovery_step.step_number] = rec_second_semester_score if second_recovery_step
+      recoveries_by_step[two_step_recovery_step.step_number] = semester_recoveries[student_enrollment.id] if two_step_layout && two_step_recovery_step
 
-      final_averages[student_enrollment.id] = final_average ? ScoreRounder.new(@classroom, RoundedAvaliations::NUMERICAL_EXAM, @steps.last).round(final_average) : nil
+      exam_rule = ExamRuleFetcher.fetch(@classroom, student) || @classroom.first_exam_rule
+      result = FinalAverageCalculator.new(
+        classroom: @classroom,
+        exam_rule: exam_rule,
+        step_scores: step_averages[student_enrollment.id],
+        step_recoveries: recoveries_by_step,
+        final_recovery: final_recovery_score,
+        student_id: student_id,
+        discipline_id: @discipline.id,
+        steps: @steps
+      ).calculate
+      final_averages[student_enrollment.id] = result.final_average
+      @recovery_formula_legend = exam_rule.try(:recovery_formula_expression).presence || result.formula
     end
 
     # Construir tabela conforme a imagem
@@ -288,9 +300,16 @@ class ExamRecordAllStepsAveragesReport < BaseReport
                   [mp_second_sem_header, rec_second_sem_header, final_second_sem_header, rec_final_header, final_average_header, situation_header]
               end
 
-    prepare_pending_situation_warning(
-      @students_enrollments.map { |student_enrollment| discipline_situations[student_enrollment.api_code.to_s].to_s }
-    )
+    situation_labels = @students_enrollments.each_with_object({}) do |student_enrollment, labels|
+      labels[student_enrollment.id] = situation_label(
+        discipline_situations,
+        student_enrollment,
+        final_averages[student_enrollment.id],
+        final_recoveries[student_enrollment.id]
+      )
+    end
+
+    prepare_pending_situation_warning(situation_labels.values)
     draw_pending_situation_warning_banner
 
     students_data = []
@@ -332,7 +351,7 @@ class ExamRecordAllStepsAveragesReport < BaseReport
 
       row << make_cell(content: localize_score(final_recoveries[student_enrollment.id]), size: 7, align: :center, background_color: SEMESTER_AVG_BG_COLOR)
       row << make_cell(content: localize_score(final_averages[student_enrollment.id]), size: 7, align: :center, font_style: :bold, background_color: FINAL_AVG_BG_COLOR)
-      row << situation_cell(discipline_situations, student_enrollment)
+      row << situation_cell(situation_labels[student_enrollment.id])
 
       students_data << row
     end
@@ -347,15 +366,26 @@ class ExamRecordAllStepsAveragesReport < BaseReport
   end
 
 
-  def situation_cell(discipline_situations, student_enrollment)
-    label = discipline_situations[student_enrollment.api_code.to_s].to_s
+  def situation_label(discipline_situations, student_enrollment, final_average, final_recovery)
+    FinalRecoverySituation.after_recovery(
+      current_label: discipline_situations[student_enrollment.api_code.to_s].to_s,
+      student_enrollment: student_enrollment,
+      classroom: @classroom,
+      final_average: final_average,
+      final_recovery: final_recovery
+    )
+  end
 
+  def situation_cell(label)
     make_cell(content: situation_label_for_pdf(label), size: 6, align: :center, valign: :center)
   end
 
   def footer
     page_footer(draw_datetime: true) do
       repeat(:all) do
+        if @recovery_formula_legend.present?
+          draw_text("Média Final: #{@recovery_formula_legend}", size: 7, at: [0, 22])
+        end
         if pending_situation_warning?
           draw_text(PendingGradePostingSituationWarning::FOOTER, size: 7, at: [0, 12])
         end

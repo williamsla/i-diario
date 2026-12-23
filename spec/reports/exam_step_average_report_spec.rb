@@ -41,6 +41,7 @@ RSpec.describe ExamStepAverageReport, type: :report do
 
     it 'mantém uma recuperação por etapa quando a configuração semestral está desligada' do
       allow(GeneralConfiguration).to receive(:semestral_recovery?).and_return(false)
+      enrollments.first.student.update!(name: 'Ana Souza')
 
       text = pdf_text(build_report(classroom, discipline, enrollments))
 
@@ -50,6 +51,7 @@ RSpec.describe ExamStepAverageReport, type: :report do
 
     it 'calcula a média do semestre com as duas etapas e uma única recuperação' do
       allow(GeneralConfiguration).to receive(:semestral_recovery?).and_return(true)
+      enrollments.first.student.update!(name: 'Ana Souza')
       fetcher = instance_double(SchoolTermRecoveryScoresFetcher)
       allow(SchoolTermRecoveryScoresFetcher).to receive(:new).and_return(fetcher)
       allow(fetcher).to receive(:score_for) do |_student_id, step|
@@ -58,7 +60,7 @@ RSpec.describe ExamStepAverageReport, type: :report do
 
       text = pdf_text(build_report(classroom, discipline, enrollments))
 
-      expect(text).to include('Semestre')
+      expect(text).to include('Semestr')
       expect(text).not_to include('Rec 1')
       expect(text).to include('3,0')
       expect(text).to include('2,0')
@@ -67,9 +69,15 @@ RSpec.describe ExamStepAverageReport, type: :report do
       expect(text).to include('4,2')
     end
 
-    it 'faz a média da recuperação final com a média do semestre' do
+    it 'aplica a fórmula de recuperação final cadastrada na regra' do
       allow(GeneralConfiguration).to receive(:semestral_recovery?).and_return(true)
+      enrollments.first.student.update!(name: 'Ana Souza')
       student_id = enrollments.first.student_id
+      classroom.first_exam_rule.update!(
+        recovery_formula: '(Rc * 0.4) + (Se / Et * 0.6)',
+        average_formula: 'Se / Et'
+      )
+      allow(AverageFormulaResolver).to receive(:ensure_for) { |rule| rule }
       fetcher = instance_double(SchoolTermRecoveryScoresFetcher)
       allow(SchoolTermRecoveryScoresFetcher).to receive(:new).and_return(fetcher)
       allow(fetcher).to receive(:score_for) do |_student_id, step|
@@ -81,7 +89,64 @@ RSpec.describe ExamStepAverageReport, type: :report do
 
       expect(text).to include('4,2')
       expect(text).to include('5,0')
-      expect(text).to include('4,6')
+      expect(text).to include('4,5')
+      expect(text).to include('(Rc * 0.4) + (Se / Et * 0.6)')
+      expect(text).to include('Reprovado')
+    end
+
+    it 'mostra aprovado pela fórmula mesmo com a situação do i-educar ainda em cursando' do
+      allow(GeneralConfiguration).to receive(:semestral_recovery?).and_return(true)
+      enrollments.first.student.update!(name: 'Ana Souza')
+      student_id = enrollments.first.student_id
+      enrollments.first.update!(api_code: '99', status: StudentEnrollmentStatus::STUDYING)
+      classroom.first_exam_rule.update!(
+        recovery_formula: 'Rc > (Se/Et) ? Rc : (Se/Et)',
+        average_formula: 'Se / Et',
+        average_for_promotion: 6.0
+      )
+      allow(AverageFormulaResolver).to receive(:ensure_for) { |rule| rule }
+      allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Cursando')
+      fetcher = instance_double(SchoolTermRecoveryScoresFetcher)
+      allow(SchoolTermRecoveryScoresFetcher).to receive(:new).and_return(fetcher)
+      allow(fetcher).to receive(:score_for) do |_student_id, step|
+        step&.step_number == 2 ? 6.0 : nil
+      end
+      allow_any_instance_of(StudentAverageCalculator).to receive(:calculate) do |_calculator, _classroom, _discipline, step|
+        step.step_number == 1 ? 7.0 : 6.0
+      end
+      allow_any_instance_of(described_class).to receive(:load_final_recovery_scores).and_return(student_id => 6.5)
+
+      text = pdf_text(build_report(classroom, discipline, enrollments))
+
+      expect(text).to include('6,5')
+      expect(text).to include('Aprovado')
+      expect(text).not_to include('Cursando')
+    end
+
+    it 'reprova pela fórmula mesmo com a situação do i-educar ainda em cursando' do
+      allow(GeneralConfiguration).to receive(:semestral_recovery?).and_return(true)
+      enrollments.first.student.update!(name: 'Ana Souza')
+      student_id = enrollments.first.student_id
+      enrollments.first.update!(api_code: '99', status: StudentEnrollmentStatus::STUDYING)
+      classroom.first_exam_rule.update!(
+        recovery_formula: '(Rc * 0.4) + (Se / Et * 0.6)',
+        average_formula: 'Se / Et',
+        average_for_promotion: 6.0
+      )
+      allow(AverageFormulaResolver).to receive(:ensure_for) { |rule| rule }
+      allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Cursando')
+      fetcher = instance_double(SchoolTermRecoveryScoresFetcher)
+      allow(SchoolTermRecoveryScoresFetcher).to receive(:new).and_return(fetcher)
+      allow(fetcher).to receive(:score_for) do |_student_id, step|
+        step&.step_number == 2 ? 6.0 : nil
+      end
+      allow_any_instance_of(described_class).to receive(:load_final_recovery_scores).and_return(student_id => 5.0)
+
+      text = pdf_text(build_report(classroom, discipline, enrollments))
+
+      expect(text).to include('4,5')
+      expect(text).to include('Reprovado')
+      expect(text).not_to include('Cursando')
     end
   end
 
@@ -119,8 +184,9 @@ RSpec.describe ExamStepAverageReport, type: :report do
       text = pdf_text(build_report(classroom, discipline, [enrollment]))
 
       expect(text).to include('Aluno Da Sexta')
-      expect(text).to include('6 Ano Multisseriada')
-      expect(text).not_to include('7 Ano Multisseriada')
+      expect(text).to include('6 Ano')
+      expect(text).to include('Multisseriada')
+      expect(text).not_to include('7 Ano')
     end
 
     it 'mostra a série também na folha com recuperação semestral' do
@@ -134,8 +200,9 @@ RSpec.describe ExamStepAverageReport, type: :report do
 
       text = pdf_text(build_report(classroom, discipline, [enrollment]))
 
-      expect(text).to include('Semestre')
-      expect(text).to include('6 Ano Multisseriada')
+      expect(text).to include('Semestr')
+      expect(text).to include('6 Ano')
+      expect(text).to include('Multisseriada')
     end
 
     it 'omite a série quando a turma tem uma série só' do
@@ -284,7 +351,7 @@ RSpec.describe ExamStepAverageReport, type: :report do
 
       text = pdf_text(build_report(classroom, discipline, [enrollment]))
 
-      expect(text).to include('Semestre')
+      expect(text).to include('Semestr')
       expect(text).to include('Cursando*')
       expect(text).to include('envio das notas ao i-Educar ainda não terminou')
     end

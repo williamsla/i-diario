@@ -47,4 +47,21 @@ class ExamRule < ApplicationRecord
   def calculate_school_term_sum?
     parallel_exams_calculation_type == ParallelExamsCalculationTypes::SUM
   end
+
+  def recovery_formula_expression
+    formula = AverageFormula.find_by(api_code: formula_recovery_api_code) if formula_recovery_api_code.present?
+    formula.try(:expression).presence || recovery_formula.presence
+  end
+
+  def recovery_formula_replaces_lowest?
+    formula = AverageFormula.find_by(api_code: formula_recovery_api_code) if formula_recovery_api_code.present?
+    return formula.replace_lowest_score if formula
+
+    recovery_formula_replace_lowest
+  end
+
+  def average_formula_expression
+    formula = AverageFormula.find_by(api_code: formula_media_api_code) if formula_media_api_code.present?
+    formula.try(:expression).presence || average_formula.presence
+  end
 end
