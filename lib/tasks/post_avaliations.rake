@@ -29,6 +29,23 @@ namespace :post_avaliations do
       current_time.hour < 6
     end
 
+    def conceptual_night_domains
+      if ENV["CONCEPTUAL_NIGHT_DOMAINS"].present?
+        ENV["CONCEPTUAL_NIGHT_DOMAINS"].split(",").map(&:strip).reject(&:blank?)
+      else
+        path = Rails.root.join("config/post_avaliations_conceptual_night_domains")
+        return [] unless File.exist?(path)
+
+        File.readlines(path).map(&:strip).reject { |line| line.blank? || line.start_with?("#") }
+      end
+    end
+
+    def conceptual_posting_allowed?(domain)
+      return true unless conceptual_night_domains.include?(domain)
+
+      is_dawn?
+    end
+
     def sync(entity, step, post_type, author, teacher)
       
       new_permitted_attributes = {}
@@ -124,7 +141,10 @@ namespace :post_avaliations do
                 next if do_break_teacher_loop
 
                 ApiPostingTypes.to_a.each_with_index do |postType, index|
-                  
+                  if postType.last == "conceptual_exam" && !conceptual_posting_allowed?(entity.domain)
+                    next
+                  end
+
                   if postType.last == 'absence' && is_dawn?
                       last_change = connection.select_value("SELECT max(dfs.updated_at) 
                                                 FROM public.daily_frequencies df

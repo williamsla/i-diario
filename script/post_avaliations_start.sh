@@ -35,6 +35,12 @@ PAUSE_DIR="${PAUSE_DIR:-$ROOT_DIR/tmp/post_avaliations_paused}"
 mkdir -p "$LOG_DIR" "$LOCK_DIR" "$PAUSE_DIR"
 
 DOMAINS_FILE="${DOMAINS_FILE:-$ROOT_DIR/config/post_avaliations_domains}"
+NIGHT_DOMAINS_FILE="${NIGHT_DOMAINS_FILE:-$ROOT_DIR/config/post_avaliations_conceptual_night_domains}"
+CONCEPTUAL_NIGHT_DOMAINS=""
+
+if [[ -f "$NIGHT_DOMAINS_FILE" ]]; then
+  CONCEPTUAL_NIGHT_DOMAINS="$(grep -vE '^\s*($|#)' "$NIGHT_DOMAINS_FILE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | paste -sd, -)"
+fi
 
 log() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') $*"
@@ -177,6 +183,7 @@ start_domain() {
 
   nohup $COMPOSE exec -T "$COMPOSE_SERVICE" \
     env RAILS_ENV=production DOMAIN="$domain" ORDER="$order" \
+    CONCEPTUAL_NIGHT_DOMAINS="$CONCEPTUAL_NIGHT_DOMAINS" \
     bundle exec rake post_avaliations:init \
     >>"$log_file" 2>&1 &
 

@@ -1,0 +1,11 @@
+# Domínios cujo envio de avaliações conceituais ocorre só de 00:00 até 05:59.
+# Os outros tipos desses municípios e os demais municípios seguem o dia todo.
+# Um domínio por linha. Linhas em branco e linhas que começam com # são ignoradas.
+#
+# Copie para o arquivo ativo no servidor:
+#   cp config/post_avaliations_conceptual_night_domains.example config/post_avaliations_conceptual_night_domains
+#
+# Para voltar o envio conceitual ao dia todo, remova o arquivo ativo e reinicie o envio.
+
+diario.municipio1.ensino.site
+diario.municipio2.ensino.site
