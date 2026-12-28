@@ -6,7 +6,10 @@
 #   ./docker/deploy-zero-downtime.sh <nova-tag>
 #
 # O script detecta qual slot (blue ou green) está ativo, sobe o outro com a
-# nova imagem, espera ficar saudável, recarrega o Nginx e derruba o antigo.
+# nova imagem, espera o Puma responder HTTP, recarrega o Nginx e só derruba o
+# antigo depois que uma página pedida pelo Nginx chega no slot novo.
+# Se o slot novo não receber conexões, o Nginx volta para o antigo e o novo
+# é desligado.
 #
 # A troca de slot grava o nginx.conf no mesmo inode e manda `nginx -s reload`.
 # `sed -i` + `docker restart` derruba a porta publicada por alguns segundos.
@@ -53,6 +56,86 @@ wait_healthy() {
   done
   echo "  ERRO: timeout esperando $container."
   return 1
+}
+
+# A porta 3000 pode abrir antes do Rails responder. O deploy só segue
+# quando a página de login volta 2xx/3xx de dentro do container novo.
+container_http_ok() {
+  local container="$1"
+  docker exec "$container" ruby -rnet/http -ruri -e '
+    uri = URI("http://127.0.0.1:3000/usuarios/logar")
+    http = Net::HTTP.new(uri.host, uri.port)
+    http.open_timeout = 5
+    http.read_timeout = 10
+    response = http.get(uri.request_uri)
+    code = response.code.to_i
+    exit(code >= 200 && code < 400 ? 0 : 1)
+  ' >/dev/null 2>&1
+}
+
+wait_container_http() {
+  local container="$1"
+  local timeout="${2:-${HTTP_WAIT_TIMEOUT:-120}}"
+  local elapsed=0
+  echo "  Aguardando $container responder HTTP (timeout ${timeout}s)..."
+  while [ "$elapsed" -lt "$timeout" ]; do
+    if container_http_ok "$container"; then
+      echo "  $container respondeu HTTP."
+      return 0
+    fi
+    sleep 2
+    elapsed=$((elapsed + 2))
+  done
+  echo "  ERRO: $container não respondeu HTTP."
+  docker logs --tail 30 "$container" || true
+  return 1
+}
+
+# Pedido real pelo Nginx. O cabeçalho X-Idiario-Upstream diz qual slot atendeu.
+nginx_probe_output() {
+  docker exec idiario-nginx-prod wget -S -O /dev/null -T 15 "http://127.0.0.1/usuarios/logar" 2>&1 || true
+}
+
+nginx_serves_slot() {
+  local slot="$1"
+  local output status upstream
+  output="$(nginx_probe_output)"
+  status="$(printf '%s\n' "$output" | awk 'BEGIN { code = "" } $1 ~ /^HTTP\// { code = $2 } END { print code }')"
+  upstream="$(printf '%s\n' "$output" | awk 'tolower($1) == "x-idiario-upstream:" { print $2; exit }')"
+  [ -n "$status" ] && [ "$status" -ge 200 ] && [ "$status" -lt 400 ] && [ "$upstream" = "$slot" ]
+}
+
+wait_nginx_serves_slot() {
+  local slot="$1"
+  local attempts="${PROBE_ATTEMPTS:-15}"
+  local pause="${PROBE_SLEEP:-2}"
+  local i=1
+  echo "  Conferindo se o Nginx entrega a página pelo $slot..."
+  while [ "$i" -le "$attempts" ]; do
+    if nginx_serves_slot "$slot"; then
+      echo "  Nginx respondeu pelo $slot."
+      return 0
+    fi
+    sleep "$pause"
+    i=$((i + 1))
+  done
+  echo "  ERRO: o Nginx não entregou a página pelo $slot."
+  nginx_probe_output | tail -20 || true
+  return 1
+}
+
+stop_new_slot() {
+  echo "  Desligando $NEW_SLOT e mantendo $ACTIVE_SLOT."
+  $COMPOSE $PROFILE_ARG stop "$NEW_SLOT" || true
+}
+
+rollback_to_active_slot() {
+  echo "  Revertendo o Nginx para $ACTIVE_SLOT."
+  write_backend "$NEW_SLOT" "$ACTIVE_SLOT" || true
+  if ! reload_nginx; then
+    docker restart idiario-nginx-prod || true
+  fi
+  stop_new_slot
 }
 
 # Grava no inode atual. `sed -i` renomeia o arquivo; o bind mount do container
@@ -195,6 +278,11 @@ wait_old_nginx_workers() {
   echo "  AVISO: um pedido no slot antigo passou de ${timeout}s. Seguindo com o stop."
 }
 
+if ! grep -q 'X-Idiario-Upstream' "$NGINX_CONF"; then
+  echo "ERRO: $NGINX_CONF precisa do cabeçalho X-Idiario-Upstream para confirmar o slot novo."
+  exit 1
+fi
+
 ACTIVE_SLOT=$(current_upstream)
 if [ "$ACTIVE_SLOT" = "app-blue" ]; then
   NEW_SLOT="app-green"
@@ -220,10 +308,15 @@ echo "==> 2/5 Subindo $NEW_SLOT com tag $NEW_TAG..."
 TAG="$NEW_TAG" $COMPOSE $PROFILE_ARG up -d --no-deps "$NEW_SLOT"
 
 echo ""
-echo "==> 3/5 Aguardando health check..."
+echo "==> 3/5 Aguardando health check e resposta HTTP..."
 if ! wait_healthy "$NEW_CONTAINER" 600; then
-  echo "  FALHA! Derrubando $NEW_SLOT e mantendo $ACTIVE_SLOT."
-  $COMPOSE $PROFILE_ARG stop "$NEW_SLOT"
+  echo "  FALHA! O slot novo não ficou saudável."
+  stop_new_slot
+  exit 1
+fi
+if ! wait_container_http "$NEW_CONTAINER"; then
+  echo "  FALHA! O slot novo não respondeu HTTP."
+  stop_new_slot
   exit 1
 fi
 
@@ -240,18 +333,22 @@ if [ "$INSIDE" != "$NEW_SLOT" ]; then
   INSIDE="$(nginx_upstream_inside)"
   if [ "$INSIDE" != "$NEW_SLOT" ]; then
     echo "  ERRO: Nginx não carregou o novo config (esperado=$NEW_SLOT, atual=$INSIDE). Revertendo..."
-    write_backend "$NEW_SLOT" "$ACTIVE_SLOT"
-    docker restart idiario-nginx-prod
+    rollback_to_active_slot
     exit 1
   fi
 else
   OLD_NGINX_WORKER_PIDS="$(nginx_worker_pids | tr '\n' ' ' || true)"
   if ! reload_nginx; then
     echo "  ERRO: reload do Nginx falhou. Revertendo..."
-    write_backend "$NEW_SLOT" "$ACTIVE_SLOT"
-    reload_nginx || docker restart idiario-nginx-prod
+    rollback_to_active_slot
     exit 1
   fi
+fi
+
+if ! wait_nginx_serves_slot "$NEW_SLOT"; then
+  echo "  FALHA! O slot novo não recebeu conexões pelo Nginx."
+  rollback_to_active_slot
+  exit 1
 fi
 echo "  Nginx chaveado para $NEW_SLOT."
 
