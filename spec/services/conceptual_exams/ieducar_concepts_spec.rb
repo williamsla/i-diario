@@ -36,6 +36,16 @@ RSpec.describe ConceptualExams::IeducarConcepts, type: :service do
 
       expect(service.sync_student(student: student, discipline_ids: [4], local_values: {})).to eq({})
     end
+
+    it 'não consulta o i-Educar na impressão mesmo com a célula vazia' do
+      expect(note).not_to receive(:concept_lookup_for_student)
+
+      service.ensure_for_report!(
+        students: [student],
+        discipline_ids: [4],
+        local_value_for: ->(_student, _discipline_id) { nil }
+      )
+    end
   end
 
   context 'quando o aluno saiu antes do fim da etapa' do
@@ -92,6 +102,32 @@ RSpec.describe ConceptualExams::IeducarConcepts, type: :service do
       expect(note).not_to receive(:concept_lookup_for_student)
 
       expect(service.sync_student(student: student, discipline_ids: [4], local_values: {})).to eq(4 => 'B')
+    end
+
+    it 'consulta o i-Educar na impressão quando a célula está vazia' do
+      allow(StudentStepConcept).to receive(:raw_for).and_return(nil)
+      allow(note).to receive(:concept_lookup_for_student).and_return(
+        StudentAverageFromIeducarFetcher::Lookup.found('B')
+      )
+      expect(StudentStepConcept).to receive(:keep_ieducar!).with(
+        hash_including(student: student, value: 'B')
+      ).and_return('B')
+
+      service.ensure_for_report!(
+        students: [student],
+        discipline_ids: [4],
+        local_value_for: ->(_student, _discipline_id) { nil }
+      )
+    end
+
+    it 'não consulta o i-Educar na impressão quando a etapa já tem conceito lançado' do
+      expect(note).not_to receive(:concept_lookup_for_student)
+
+      service.ensure_for_report!(
+        students: [student],
+        discipline_ids: [4],
+        local_value_for: ->(_student, _discipline_id) { 'A' }
+      )
     end
   end
 end

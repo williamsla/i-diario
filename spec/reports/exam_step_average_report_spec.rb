@@ -365,5 +365,79 @@ RSpec.describe ExamStepAverageReport, type: :report do
       expect(text).not_to include('Cursando')
     end
   end
+
+  describe 'conceito do i-Educar de aluno que chegou no meio do ano' do
+    let(:year) { Date.current.year }
+    let(:discipline) { create(:discipline, description: 'Arte Conceitual') }
+    let(:classroom) do
+      create(
+        :classroom,
+        :with_classroom_semester_steps,
+        :score_type_concept,
+        year: year
+      )
+    end
+    let(:steps) { classroom.calendar.classroom_steps.order(:step_number).to_a }
+    let(:student) { create(:student, name: 'Aluno Chegou Depois') }
+    let(:enrollment) { create(:student_enrollment, student: student, status: StudentEnrollmentStatus::STUDYING) }
+
+    before do
+      allow(GeneralConfiguration).to receive(:semestral_recovery?).and_return(false)
+      allow(GeneralConfiguration).to receive(:annual_conceptual_evaluation?).and_return(false)
+      create(
+        :student_enrollment_classroom,
+        classrooms_grade: classroom.classrooms_grades.first,
+        student_enrollment: enrollment,
+        joined_at: (steps.first.end_at.to_date + 10.days).to_s,
+        left_at: ''
+      )
+    end
+
+    def launch_later_step_concept
+      exam = build(
+        :conceptual_exam,
+        classroom: classroom,
+        student: student,
+        step_id: steps.last.id,
+        step_number: steps.last.step_number,
+        recorded_at: steps.last.start_at
+      )
+      exam.conceptual_exam_values.build(discipline: discipline, value: 'A')
+      exam.save(validate: false)
+    end
+
+    it 'mostra o conceito já gravado da etapa anterior mesmo com lançamento na etapa seguinte' do
+      launch_later_step_concept
+      StudentStepConcept.keep_ieducar!(
+        student: student,
+        classroom: classroom,
+        discipline: discipline,
+        step: steps.first,
+        value: 'B'
+      )
+
+      text = pdf_text(build_report(classroom, discipline, [enrollment]))
+
+      expect(text).to include('Aluno Chegou Depois')
+      expect(text).to include('B')
+      expect(text).to include('A')
+    end
+
+    it 'busca no i-Educar o conceito da etapa anterior quando o professor já lançou a etapa seguinte' do
+      launch_later_step_concept
+      note = instance_double(AvaliationBatchGrades::IeducarNote)
+      allow(AvaliationBatchGrades::IeducarNote).to receive(:new).and_return(note)
+      allow(note).to receive(:concept_lookup_for_student).and_return(
+        StudentAverageFromIeducarFetcher::Lookup.found('B')
+      )
+
+      text = pdf_text(build_report(classroom, discipline, [enrollment]))
+
+      expect(note).to have_received(:concept_lookup_for_student).at_least(:once)
+      expect(text).to include('Aluno Chegou Depois')
+      expect(text).to include('B')
+      expect(text).to include('A')
+    end
+  end
 end
 

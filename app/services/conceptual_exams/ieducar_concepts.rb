@@ -95,13 +95,12 @@ module ConceptualExams
       {}
     end
 
-    # Consulta o i-Educar só para quem chegou depois do fim da etapa e ainda
-    # não tem conceito nesta turma. Conceito já gravado não gera nova consulta.
+    # Célula vazia e aluno chegou depois do fim da etapa: busca o conceito no i-Educar.
+    # Lançamento do professor nesta etapa/disciplina permanece. Conceito de outra
+    # etapa não impede a consulta.
     def ensure_for_report!(students:, discipline_ids:, local_value_for:)
-      diary_ids = diary_student_ids(students)
       Array(students).each do |student|
         next unless joined_after_step?(student)
-        next if diary_ids.include?(student.id)
 
         Array(discipline_ids).each do |discipline_id|
           next if local_value_for.call(student, discipline_id).present?
@@ -182,19 +181,6 @@ module ConceptualExams
       )
     rescue StandardError
       nil
-    end
-
-    def diary_student_ids(students)
-      ids = Array(students).map(&:id)
-      return Set.new if ids.empty?
-
-      ConceptualExam.by_classroom(classroom.id)
-                    .where(student_id: ids)
-                    .joins(:conceptual_exam_values)
-                    .where("conceptual_exam_values.value IS NOT NULL AND conceptual_exam_values.value <> ''")
-                    .distinct
-                    .pluck(:student_id)
-                    .to_set
     end
 
     def label_for(student, raw)
