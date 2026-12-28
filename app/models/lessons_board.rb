@@ -88,8 +88,11 @@ class LessonsBoard < ActiveRecord::Base
   end
 
   def self.merge_duplicate_lesson_attributes(attributes)
-    attributes = attributes.deep_dup
-    raw_lessons = attributes['lessons_board_lessons_attributes'] || attributes[:lessons_board_lessons_attributes]
+    # resource_params.to_h devolve HashWithIndifferentAccess. Nesse tipo,
+    # apagar a chave em símbolo também remove a chave em string e o update
+    # segue sem as aulas, gravando o quadro sem alterar os weekdays.
+    attributes = plain_string_keys(attributes.deep_dup)
+    raw_lessons = attributes['lessons_board_lessons_attributes']
     return [attributes, []] if raw_lessons.blank?
 
     lessons = normalize_lesson_attributes(raw_lessons)
@@ -114,9 +117,16 @@ class LessonsBoard < ActiveRecord::Base
     end
 
     attributes['lessons_board_lessons_attributes'] = index_attributes(merged + unnumbered)
-    attributes.delete(:lessons_board_lessons_attributes)
     [attributes, extra_ids]
   end
+
+  def self.plain_string_keys(attributes)
+    hash = attributes.respond_to?(:to_unsafe_h) ? attributes.to_unsafe_h : attributes.to_h
+    hash.each_with_object({}) do |(key, value), plain|
+      plain[key.to_s] = value
+    end
+  end
+  private_class_method :plain_string_keys
 
   def self.normalize_lesson_attributes(raw_lessons)
     values = raw_lessons.is_a?(Hash) ? raw_lessons.values : raw_lessons

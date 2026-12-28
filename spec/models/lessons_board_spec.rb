@@ -193,5 +193,76 @@ RSpec.describe LessonsBoard, type: :model do
       expect(monday['teacher_discipline_classroom_id']).to eq('77')
       expect(wednesday['teacher_discipline_classroom_id']).to eq('55')
     end
+
+    it 'mantém as aulas quando os atributos vêm de resource_params.to_h' do
+      attributes = {
+        'classrooms_grade_id' => '1',
+        'period' => '2',
+        'lessons_board_lessons_attributes' => {
+          '0' => {
+            'id' => '10',
+            'lesson_number' => '4',
+            'lessons_board_lesson_weekdays_attributes' => {
+              '0' => { 'id' => '100', 'weekday' => 'friday', 'teacher_discipline_classroom_id' => '28181' }
+            }
+          }
+        }
+      }.with_indifferent_access
+
+      merged, extra_ids = described_class.merge_duplicate_lesson_attributes(attributes)
+      friday = merged['lessons_board_lessons_attributes']['0']['lessons_board_lesson_weekdays_attributes']['0']
+
+      expect(extra_ids).to eq([])
+      expect(merged['lessons_board_lessons_attributes']).to be_present
+      expect(friday['id']).to eq('100')
+      expect(friday['teacher_discipline_classroom_id']).to eq('28181')
+    end
+  end
+
+  describe 'persistência do update com nested attributes' do
+    it 'grava a troca de disciplina da sexta-feira depois do merge' do
+      classroom = create(:classroom, year: 2026, period: Periods::VESPERTINE)
+      classrooms_grade = create(:classrooms_grade, classroom: classroom)
+      board = create(:lessons_board, classrooms_grade: classrooms_grade, period: Periods::VESPERTINE)
+      lesson = create(:lessons_board_lesson, :with_five_weekdays, lessons_board: board, lesson_number: 4)
+      friday = lesson.lessons_board_lesson_weekdays.find_by(weekday: 'friday')
+      new_teacher = create(
+        :teacher_discipline_classroom,
+        classroom: classroom,
+        grade: classrooms_grade.grade,
+        year: 2026
+      )
+
+      weekdays_attributes = {}
+      lesson.lessons_board_lesson_weekdays.order(:id).each_with_index do |weekday, index|
+        teacher_id = weekday.weekday.to_s == 'friday' ? new_teacher.id.to_s : weekday.teacher_discipline_classroom_id.to_s
+        weekdays_attributes[index.to_s] = {
+          'id' => weekday.id.to_s,
+          'weekday' => weekday.weekday.to_s,
+          'teacher_discipline_classroom_id' => teacher_id
+        }
+      end
+
+      attributes = {
+        'classrooms_grade_id' => classrooms_grade.id.to_s,
+        'period' => board.period.to_s,
+        'lessons_board_lessons_attributes' => {
+          '0' => {
+            'id' => lesson.id.to_s,
+            'lesson_number' => '4',
+            '_destroy' => 'false',
+            'lessons_board_lesson_weekdays_attributes' => weekdays_attributes
+          }
+        }
+      }.with_indifferent_access
+
+      merged, duplicate_lesson_ids = described_class.merge_duplicate_lesson_attributes(attributes)
+      localized_board = described_class.with_discarded.find(board.id).localized
+      localized_board.assign_attributes(merged)
+
+      expect(duplicate_lesson_ids).to eq([])
+      expect(localized_board.save).to eq(true)
+      expect(friday.reload.teacher_discipline_classroom_id).to eq(new_teacher.id)
+    end
   end
 end
