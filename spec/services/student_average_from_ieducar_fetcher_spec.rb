@@ -103,6 +103,18 @@ RSpec.describe StudentAverageFromIeducarFetcher, type: :service do
     expect(lookup).not_to be_found
   end
 
+  it 'não repete a consulta da disciplina quando a API falha' do
+    enrollment = double(:enrollment, api_code: '99')
+    allow(api).to receive(:fetch_by_discipline).and_raise(IeducarApi::Base::ApiError, 'falha na API')
+
+    first = fetcher.concept_lookup_from_enrollments([enrollment], '30', 1)
+    second = fetcher.concept_lookup_from_enrollments([enrollment], '30', 2)
+
+    expect(first).not_to be_found
+    expect(second).not_to be_found
+    expect(api).to have_received(:fetch_by_discipline).once
+  end
+
   it 'usa a matrícula anterior quando a consulta da matrícula atual falha' do
     current = double(:enrollment, api_code: '99')
     previous = double(:enrollment, api_code: '88')

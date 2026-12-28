@@ -1,4 +1,6 @@
 class StudentAverageFromIeducarFetcher
+  FAILED_LOOKUP = :failed
+
   # found: a etapa tem nota. absent: a consulta confirmou que não há nota.
   # unknown: a API falhou e não dá para apagar a média já gravada.
   class Lookup
@@ -136,8 +138,12 @@ class StudentAverageFromIeducarFetcher
     return Lookup.unknown if student_enrollment.blank? || student_enrollment.api_code.blank?
 
     records = discipline_records(student_enrollment, discipline_api_code, school_class_id)
+    return Lookup.unknown if records == FAILED_LOOKUP
+
     if records.nil?
-      result = api.fetch(score_params(student_enrollment, discipline_api_code, school_class_id).merge(stage: step_number))
+      result = stage_records(student_enrollment, discipline_api_code, school_class_id, step_number)
+      return Lookup.unknown if result == FAILED_LOOKUP
+
       logger.info "Result: #{result.inspect}"
       return Lookup.unknown unless result.is_a?(Hash)
       return Lookup.absent if result['data'].blank?
@@ -156,6 +162,18 @@ class StudentAverageFromIeducarFetcher
   def discipline_records(student_enrollment, discipline_api_code, school_class_id = nil)
     ReportQueryCache.fetch([:ieducar_student_scores, student_enrollment.api_code, discipline_api_code, school_class_id]) do
       api.fetch_by_discipline(score_params(student_enrollment, discipline_api_code, school_class_id))
+    rescue IeducarApi::Base::ApiError, StandardError => error
+      log_fetch_error(error)
+      FAILED_LOOKUP
+    end
+  end
+
+  def stage_records(student_enrollment, discipline_api_code, school_class_id, step_number)
+    ReportQueryCache.fetch([:ieducar_student_score, student_enrollment.api_code, discipline_api_code, school_class_id, step_number]) do
+      api.fetch(score_params(student_enrollment, discipline_api_code, school_class_id).merge(stage: step_number))
+    rescue IeducarApi::Base::ApiError, StandardError => error
+      log_fetch_error(error)
+      FAILED_LOOKUP
     end
   end
 

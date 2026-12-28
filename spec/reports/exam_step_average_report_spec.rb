@@ -423,6 +423,27 @@ RSpec.describe ExamStepAverageReport, type: :report do
       expect(text).to include('A')
     end
 
+    it 'não busca no i-Educar quando o aluno chegou depois da etapa mas o i-Diário já tem o conceito' do
+      exam = build(
+        :conceptual_exam,
+        classroom: classroom,
+        student: student,
+        step_id: steps.first.id,
+        step_number: steps.first.step_number,
+        recorded_at: steps.first.start_at
+      )
+      exam.conceptual_exam_values.build(discipline: discipline, value: 'C')
+      exam.save(validate: false)
+      note = instance_double(AvaliationBatchGrades::IeducarNote)
+      allow(AvaliationBatchGrades::IeducarNote).to receive(:new).and_return(note)
+      allow(note).to receive(:concept_lookup_for_student)
+
+      text = pdf_text(build_report(classroom, discipline, [enrollment]))
+
+      expect(note).not_to have_received(:concept_lookup_for_student)
+      expect(text).to include('C')
+    end
+
     it 'busca no i-Educar o conceito da etapa anterior quando o professor já lançou a etapa seguinte' do
       launch_later_step_concept
       note = instance_double(AvaliationBatchGrades::IeducarNote)
