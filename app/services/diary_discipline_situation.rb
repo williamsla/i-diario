@@ -1,6 +1,6 @@
 # Situação da disciplina na impressão, calculada no diário.
 # A média já sai da fórmula da regra. Transferência e as demais saídas
-# continuam as da matrícula.
+# continuam as da matrícula. Remanejamento vale na turma de origem.
 class DiaryDisciplineSituation
   LABELS = {
     StudentEnrollmentStatus::APPROVED => 'Aprovado',
@@ -48,7 +48,9 @@ class DiaryDisciplineSituation
 
   def label
     return 'Dependência' if @dependence
-    return enrollment_label if standing? || @uses_conceptual
+    return enrollment_label if standing?
+    return 'Remanejado' if relocated_from_classroom?
+    return enrollment_label if @uses_conceptual
     return enrollment_label unless @final_average.is_a?(Numeric)
     return 'Cursando' if studying? && !result_ready?
 
@@ -99,5 +101,67 @@ class DiaryDisciplineSituation
 
   def enrollment_label
     LABELS[@student_enrollment.status.to_i] || 'Cursando'
+  end
+
+  # A matrícula da escola pode continuar Aprovado depois do remanejamento.
+  # Na turma de origem o aluno saiu e entrou em outra turma.
+  def relocated_from_classroom?
+    return false if current_classroom_id.blank? || @student_enrollment.blank?
+
+    links = enrollment_classroom_links
+    origin_links = links.select { |link| link_classroom_id(link) == current_classroom_id }
+    return false if origin_links.blank?
+
+    latest_origin = origin_links.max_by { |link| [date_or_epoch(link.joined_at), link.id.to_i] }
+    origin_joined = parse_date(latest_origin.joined_at)
+    origin_left = parse_date(latest_origin.left_at)
+
+    later_destinations = links.select { |link|
+      other_id = link_classroom_id(link)
+      next false if other_id.blank? || other_id == current_classroom_id
+
+      dest_joined = parse_date(link.joined_at)
+      origin_joined.blank? || dest_joined.blank? || dest_joined >= origin_joined
+    }
+    return false if later_destinations.blank?
+    return true if origin_left.present?
+
+    later_destinations.any? { |link|
+      dest_joined = parse_date(link.joined_at)
+      dest_joined.present? && origin_joined.present? && dest_joined > origin_joined
+    }
+  end
+
+  def enrollment_classroom_links
+    @enrollment_classroom_links ||= StudentEnrollmentClassroom
+      .where(student_enrollment_id: @student_enrollment.id)
+      .includes(:classrooms_grade)
+      .to_a
+  end
+
+  def link_classroom_id(link)
+    classroom_id = link.classrooms_grade.try(:classroom_id)
+    return classroom_id if classroom_id.present?
+    return if link.classroom_code.blank?
+
+    Classroom.where(api_code: link.classroom_code).limit(1).pluck(:id).first
+  end
+
+  def current_classroom_id
+    return @classroom.id if @classroom.respond_to?(:id)
+
+    @classroom.to_i if @classroom.present?
+  end
+
+  def parse_date(value)
+    return if value.blank?
+
+    value.to_date
+  rescue ArgumentError, TypeError
+    nil
+  end
+
+  def date_or_epoch(value)
+    parse_date(value) || Date.new(1, 1, 1)
   end
 end

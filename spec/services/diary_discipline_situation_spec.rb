@@ -51,4 +51,60 @@ RSpec.describe DiaryDisciplineSituation, type: :service do
   it 'mantém transferência mesmo com média da fórmula' do
     expect(situation(average: 8.0, status: StudentEnrollmentStatus::TRANSFERRED)).to eq('Transferido')
   end
+
+  it 'mostra remanejado na turma de origem mesmo com a matrícula aprovada' do
+    origin_grade = create(:classrooms_grade, classroom: classroom)
+    destination = create(:classroom, year: classroom.year, unity: classroom.unity)
+    destination_grade = create(:classrooms_grade, classroom: destination)
+    left_at = classroom.calendar.classroom_steps.first.start_at.to_date + 20.days
+    create(
+      :student_enrollment_classroom,
+      classrooms_grade: origin_grade,
+      student_enrollment: enrollment,
+      joined_at: "#{classroom.year}-01-01",
+      left_at: left_at.to_s
+    )
+    create(
+      :student_enrollment_classroom,
+      classrooms_grade: destination_grade,
+      student_enrollment: enrollment,
+      joined_at: left_at.to_s,
+      left_at: ''
+    )
+
+    enrollment.status = StudentEnrollmentStatus::APPROVED
+
+    expect(
+      described_class.label(
+        student_enrollment: enrollment,
+        classroom: classroom,
+        steps: steps,
+        final_average: 8.0,
+        final_recovery: nil
+      )
+    ).to eq('Remanejado')
+
+    expect(
+      described_class.label(
+        student_enrollment: enrollment,
+        classroom: destination,
+        steps: steps,
+        final_average: 8.0,
+        final_recovery: nil
+      )
+    ).to eq('Aprovado')
+  end
+
+  it 'não marca remanejado quando a saída da turma não tem outra enturmação' do
+    origin_grade = create(:classrooms_grade, classroom: classroom)
+    create(
+      :student_enrollment_classroom,
+      classrooms_grade: origin_grade,
+      student_enrollment: enrollment,
+      joined_at: "#{classroom.year}-01-01",
+      left_at: classroom.calendar.classroom_steps.last.end_at.to_s
+    )
+
+    expect(situation(average: 8.0, status: StudentEnrollmentStatus::APPROVED)).to eq('Aprovado')
+  end
 end

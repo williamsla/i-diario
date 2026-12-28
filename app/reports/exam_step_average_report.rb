@@ -954,17 +954,8 @@ class ExamStepAverageReport < BaseReport
     }
     return if students.blank?
 
-    note = ReportQueryCache.fetch(:ieducar_concepts_note) { AvaliationBatchGrades::IeducarNote.new }
-    classroom_secs = ReportQueryCache.fetch([:ieducar_concepts_classroom_secs, classroom.id]) do
-      ConceptualExams::IeducarConcepts.load_classroom_secs(classroom)
-    end
     @steps.each do |step|
-      ConceptualExams::IeducarConcepts.new(
-        classroom: classroom,
-        step: step,
-        note: note,
-        classroom_secs: classroom_secs
-      ).ensure_for_report!(
+      ConceptualExams::IeducarConcepts.new(classroom: classroom, step: step).ensure_for_report!(
         students: students,
         discipline_ids: [discipline.id],
         local_value_for: lambda { |student, discipline_id|

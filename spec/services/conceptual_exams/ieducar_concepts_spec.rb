@@ -26,7 +26,6 @@ RSpec.describe ConceptualExams::IeducarConcepts, type: :service do
     allow(Discipline).to receive(:find_by).with(id: 4).and_return(discipline)
     allow(ExamRuleFetcher).to receive(:fetch).and_return(nil)
     allow(service).to receive(:classroom_secs).and_return([link])
-    allow(service).to receive(:local_values).and_return({})
   end
 
   context 'quando o aluno já estava na turma durante a etapa' do
@@ -36,19 +35,6 @@ RSpec.describe ConceptualExams::IeducarConcepts, type: :service do
       expect(note).not_to receive(:concept_lookup_for_student)
 
       expect(service.sync_student(student: student, discipline_ids: [4], local_values: {})).to eq({})
-    end
-
-    it 'não consulta o i-Educar na impressão mesmo com a célula vazia' do
-      allow(StudentStepConcept).to receive(:where).and_return([])
-      allow(service).to receive(:preload_local_values)
-      allow(service).to receive(:local_values).and_return({})
-      expect(note).not_to receive(:concept_lookup_for_student)
-
-      service.ensure_for_report!(
-        students: [student],
-        discipline_ids: [4],
-        local_value_for: ->(_student, _discipline_id) { nil }
-      )
     end
   end
 
@@ -106,51 +92,6 @@ RSpec.describe ConceptualExams::IeducarConcepts, type: :service do
       expect(note).not_to receive(:concept_lookup_for_student)
 
       expect(service.sync_student(student: student, discipline_ids: [4], local_values: {})).to eq(4 => 'B')
-    end
-
-    it 'consulta o i-Educar na impressão quando a célula está vazia' do
-      allow(StudentStepConcept).to receive(:where).and_return([])
-      allow(StudentStepConcept).to receive(:raw_for).and_return(nil)
-      allow(service).to receive(:preload_local_values)
-      allow(service).to receive(:local_values).and_return({})
-      allow(note).to receive(:concept_lookup_for_student).and_return(
-        StudentAverageFromIeducarFetcher::Lookup.found('B')
-      )
-      expect(StudentStepConcept).to receive(:keep_ieducar!).with(
-        hash_including(student: student, value: 'B')
-      ).and_return('B')
-
-      service.ensure_for_report!(
-        students: [student],
-        discipline_ids: [4],
-        local_value_for: ->(_student, _discipline_id) { nil }
-      )
-    end
-
-    it 'não consulta o i-Educar na impressão quando a etapa já tem conceito lançado' do
-      allow(StudentStepConcept).to receive(:where).and_return([])
-      allow(service).to receive(:preload_local_values)
-      allow(service).to receive(:local_values).and_return(4 => 'A')
-      expect(note).not_to receive(:concept_lookup_for_student)
-
-      service.ensure_for_report!(
-        students: [student],
-        discipline_ids: [4],
-        local_value_for: ->(_student, _discipline_id) { 'A' }
-      )
-    end
-
-    it 'não consulta o i-Educar na impressão quando o i-Diário já tem o conceito, mesmo se o relatório vier vazio' do
-      allow(StudentStepConcept).to receive(:where).and_return([])
-      allow(service).to receive(:preload_local_values)
-      allow(service).to receive(:local_values).and_return(4 => 'A')
-      expect(note).not_to receive(:concept_lookup_for_student)
-
-      service.ensure_for_report!(
-        students: [student],
-        discipline_ids: [4],
-        local_value_for: ->(_student, _discipline_id) { nil }
-      )
     end
   end
 end

@@ -59,19 +59,7 @@ module AvaliationBatchGrades
     end
 
     def enrollment_entries(student, classroom_enrollment_ids, year, classroom_code, step = nil)
-      cache_key = [
-        student.id,
-        Array(classroom_enrollment_ids).map(&:to_i).uniq.reject(&:zero?).sort,
-        year.to_i,
-        classroom_code.to_s,
-        step.respond_to?(:step_number) ? step.step_number : nil,
-        step.respond_to?(:start_at) ? step.start_at.to_s : nil,
-        step.respond_to?(:end_at) ? step.end_at.to_s : nil
-      ]
-      @enrollment_entries_cache ||= {}
-      return @enrollment_entries_cache[cache_key] if @enrollment_entries_cache.key?(cache_key)
-
-      linked_ids = cache_key[1]
+      linked_ids = Array(classroom_enrollment_ids).map(&:to_i).uniq.reject(&:zero?)
       linked = if linked_ids.present?
                  StudentEnrollment.where(id: linked_ids).includes(:student_enrollment_classrooms).to_a
                else
@@ -84,7 +72,7 @@ module AvaliationBatchGrades
       ordered = linked.sort_by { |enrollment| -enrollment.id } + others.to_a.sort_by { |enrollment| -enrollment.id }
       ordered = ordered.uniq
       ordered = enrollments_for_step(ordered, step) if step.present?
-      @enrollment_entries_cache[cache_key] = ordered.map { |enrollment| [enrollment, classroom_code_for(enrollment, classroom_code, step)] }
+      ordered.map { |enrollment| [enrollment, classroom_code_for(enrollment, classroom_code, step)] }
     end
 
     # Na etapa em que o aluno ainda não estava nesta turma, consulta a
@@ -109,8 +97,7 @@ module AvaliationBatchGrades
     end
 
     def classroom_links_for(enrollment)
-      @classroom_links_by_enrollment_id ||= {}
-      @classroom_links_by_enrollment_id[enrollment.id] ||= StudentEnrollmentClassroom.with_discarded.where(student_enrollment_id: enrollment.id).to_a
+      StudentEnrollmentClassroom.with_discarded.where(student_enrollment_id: enrollment.id).to_a
     end
 
     def enrollment_overlaps_step?(enrollment, step)

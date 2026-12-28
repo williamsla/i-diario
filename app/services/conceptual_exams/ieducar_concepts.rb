@@ -4,16 +4,11 @@ module ConceptualExams
   # Conceito da etapa no i-Educar para quem chegou na turma depois do fim da etapa.
   # O lançamento do professor continua em ConceptualExamValue.
   class IeducarConcepts
-    def initialize(classroom:, step:, reference_date: nil, note: nil, classroom_secs: nil)
+    def initialize(classroom:, step:, reference_date: nil, note: nil)
       @classroom = classroom
       @step = step
       @reference_date = (reference_date.presence || step.end_at).to_date
       @note = note
-      @classroom_secs = classroom_secs
-    end
-
-    def self.load_classroom_secs(classroom)
-      new(classroom: classroom, step: NullStep.new).send(:classroom_secs)
     end
 
     def joined_after_step?(student)
@@ -100,16 +95,16 @@ module ConceptualExams
       {}
     end
 
-    # Consulta o i-Educar somente quando o aluno chegou depois do fim da etapa
-    # e o i-Diário ainda não tem nota/conceito nessa etapa e disciplina.
+    # Consulta o i-Educar só para quem chegou depois do fim da etapa e ainda
+    # não tem conceito nesta turma. Conceito já gravado não gera nova consulta.
     def ensure_for_report!(students:, discipline_ids:, local_value_for:)
-      preload_local_values(students, discipline_ids)
-      preload_stored_values(students, discipline_ids)
+      diary_ids = diary_student_ids(students)
       Array(students).each do |student|
         next unless joined_after_step?(student)
+        next if diary_ids.include?(student.id)
 
         Array(discipline_ids).each do |discipline_id|
-          next if local_concept_present?(student, discipline_id, local_value_for)
+          next if local_value_for.call(student, discipline_id).present?
           next if stored_value(student, discipline_id).present?
 
           persist_lookup(student, discipline_id)
@@ -142,8 +137,6 @@ module ConceptualExams
     def persist_lookup(student, discipline_id)
       stored = stored_value(student, discipline_id)
       return stored if stored.present?
-      return stored unless joined_after_step?(student)
-      return stored if local_concept_present?(student, discipline_id)
 
       discipline = discipline_for(discipline_id)
       return stored if discipline.blank? || discipline.api_code.blank?
@@ -158,15 +151,13 @@ module ConceptualExams
         step: step
       )
       if lookup.found?
-        value = StudentStepConcept.keep_ieducar!(
+        StudentStepConcept.keep_ieducar!(
           student: student,
           classroom: classroom,
           discipline: discipline,
           step: step,
           value: lookup.score
         )
-        remember_stored_value(student, discipline_id, value)
-        value
       elsif lookup.absent?
         StudentStepConcept.remove_ieducar!(
           student: student,
@@ -174,8 +165,6 @@ module ConceptualExams
           discipline: discipline,
           step: step
         )
-        remember_stored_value(student, discipline_id, nil)
-        nil
       else
         stored_value(student, discipline_id)
       end
@@ -185,79 +174,27 @@ module ConceptualExams
     end
 
     def stored_value(student, discipline_id)
-      key = [student.id, discipline_id.to_i]
-      return @stored_values[key] if @stored_values&.key?(key)
-
-      value = StudentStepConcept.raw_for(
+      StudentStepConcept.raw_for(
         student: student,
         classroom: classroom,
         discipline_id: discipline_id,
         step: step
       )
-      remember_stored_value(student, discipline_id, value)
-      value
     rescue StandardError
       nil
     end
 
-    def local_concept_present?(student, discipline_id, local_value_for = nil)
-      return true if local_value_for && local_value_for.call(student, discipline_id).present?
+    def diary_student_ids(students)
+      ids = Array(students).map(&:id)
+      return Set.new if ids.empty?
 
-      if @local_values
-        return @local_values[[student.id, discipline_id.to_i]].present?
-      end
-
-      values = local_values(student)
-      values[discipline_id.to_i].present? || values[discipline_id.to_s].present?
-    end
-
-    def preload_local_values(students, discipline_ids)
-      @local_values = {}
-      student_ids = Array(students).map(&:id)
-      ids = Array(discipline_ids).map(&:to_i)
-      return if student_ids.blank? || ids.blank?
-
-      scope = ConceptualExam.by_classroom(classroom.id).where(student_id: student_ids)
-      scope = scope.where(step_number: step.step_number) unless annual?
-      ConceptualExamValue.joins(:conceptual_exam)
-                         .where(conceptual_exam_id: scope.select(:id), discipline_id: ids)
-                         .pluck('conceptual_exams.student_id', :discipline_id, :value)
-                         .each do |student_id, discipline_id, value|
-        @local_values[[student_id, discipline_id]] = value
-      end
-    rescue StandardError
-      @local_values = {}
-    end
-
-    def preload_stored_values(students, discipline_ids)
-      @stored_values ||= {}
-      student_ids = Array(students).map(&:id)
-      ids = Array(discipline_ids).map(&:to_i)
-      return if student_ids.blank? || ids.blank?
-
-      StudentStepConcept.where(
-        classroom_id: classroom.id,
-        student_id: student_ids,
-        discipline_id: ids,
-        step_number: step.step_number.to_i,
-        year: classroom.year,
-        source: StudentStepConcept::SOURCE_IEDUCAR
-      ).each do |record|
-        @stored_values[[record.student_id, record.discipline_id]] = record.value
-      end
-
-      student_ids.each do |student_id|
-        ids.each do |discipline_id|
-          @stored_values[[student_id, discipline_id]] ||= nil
-        end
-      end
-    rescue StandardError
-      @stored_values ||= {}
-    end
-
-    def remember_stored_value(student, discipline_id, value)
-      @stored_values ||= {}
-      @stored_values[[student.id, discipline_id.to_i]] = value
+      ConceptualExam.by_classroom(classroom.id)
+                    .where(student_id: ids)
+                    .joins(:conceptual_exam_values)
+                    .where("conceptual_exam_values.value IS NOT NULL AND conceptual_exam_values.value <> ''")
+                    .distinct
+                    .pluck(:student_id)
+                    .to_set
     end
 
     def label_for(student, raw)
@@ -304,16 +241,6 @@ module ConceptualExams
                      []
                    end
         (linked + unlinked).uniq(&:id)
-      end
-    end
-
-    class NullStep
-      def end_at
-        Date.current
-      end
-
-      def step_number
-        0
       end
     end
 
