@@ -88,6 +88,8 @@ module Api
         def handle_customer
           entity = Entity.find(jwt_claims[:entity_id])
           entity.using_connection { yield }
+        ensure
+          Entity.current = nil
         end
 
         def render_forbidden

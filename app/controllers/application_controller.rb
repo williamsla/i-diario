@@ -100,6 +100,8 @@ class ApplicationController < ActionController::Base
     else
       redirect_to '/404'
     end
+  ensure
+    Entity.current = nil
   end
 
   def check_entity_status
