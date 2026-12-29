@@ -8,13 +8,10 @@ RSpec.describe PendingRecordsFinalRecoverySummary, type: :service do
   let(:students) { create_list(:student, 3) }
   let(:fetcher) { instance_double(StudentsInFinalRecoveryFetcher) }
 
-  around do |example|
-    memory_store = ActiveSupport::Cache::MemoryStore.new
-    allow(Rails).to receive(:cache).and_return(memory_store)
-    example.run
-  end
+  let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
 
   before do
+    allow(Rails).to receive(:cache).and_return(memory_store)
     allow(StudentsInFinalRecoveryFetcher).to receive(:new).and_return(fetcher)
     allow(fetcher).to receive(:fetch).with(classroom.id, discipline.id).and_return(students)
     allow(Honeybadger).to receive(:notify)
