@@ -18,11 +18,10 @@ class ClassCouncilAverageCalculator
     stored = stored_step_average
     return stored unless stored.nil?
 
-    return remote_average if fill_blank_from_ieducar
-    return unless allow_remote
-    # Diário nesta turma não bloqueia etapa que o aluno não cursou aqui.
-    # A média dessa etapa está no i-Educar.
-    return if diary_in_classroom? && enrolled_in_step?
+    wants_remote = fill_blank_from_ieducar || allow_remote
+    return unless wants_remote
+    # A API só entra quando o aluno chegou nesta turma depois do fim da etapa.
+    return unless joined_classroom_after_step?
 
     remote_average
   end
@@ -78,31 +77,11 @@ class ClassCouncilAverageCalculator
     extra
   end
 
-  def enrolled_in_step?
-    return true unless @step.respond_to?(:start_at) && @step.respond_to?(:end_at)
-
-    StudentEnrollmentClassroom.overlaps_classroom_period?(
+  def joined_classroom_after_step?
+    StudentEnrollmentClassroom.joined_classroom_after_step?(
       student_id: @student.id,
       classroom_id: @classroom.id,
-      start_at: @step.start_at,
-      end_at: @step.end_at
+      step: @step
     )
-  end
-
-  # Aluno que já tem diário nesta turma não recebe nota de outra origem
-  # numa etapa que ele cursou aqui e o professor deixou sem avaliação.
-  def diary_in_classroom?
-    student_id = @student.id
-    classroom_id = @classroom.id
-
-    DailyNoteStudent.by_student_id(student_id).by_classroom_id(classroom_id).where.not(note: nil).exists? ||
-      ConceptualExam.by_student_id(student_id).by_classroom_id(classroom_id)
-        .joins(:conceptual_exam_values)
-        .where.not(conceptual_exam_values: { value: nil })
-        .exists? ||
-      RecoveryDiaryRecordStudent.joins(:recovery_diary_record)
-        .where(student_id: student_id, recovery_diary_records: { classroom_id: classroom_id })
-        .where.not(score: nil)
-        .exists?
   end
 end

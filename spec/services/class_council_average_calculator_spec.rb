@@ -208,12 +208,11 @@ RSpec.describe ClassCouncilAverageCalculator, type: :service do
         .and_return(nil)
       expect(report_calculator).not_to receive(:calculate).with(classroom, discipline, step)
       allow(StudentStepAverage).to receive(:ieducar_average).and_return(6.5)
-      allow(calculator).to receive(:diary_in_classroom?).and_return(true)
 
       expect(calculator.calculate).to eq(6.5)
     end
 
-    it 'busca o i-Educar na etapa em que o aluno não estava enturmado' do
+    it 'busca o i-Educar quando o aluno entrou na turma depois do fim da etapa' do
       student = double(:student, id: 1)
       classroom = double(:classroom, id: 2)
       discipline = double(:discipline)
@@ -228,17 +227,16 @@ RSpec.describe ClassCouncilAverageCalculator, type: :service do
 
       allow(StudentAverageCalculator).to receive(:new).with(student).and_return(report_calculator)
       allow(StudentStepAverage).to receive(:ieducar_average).and_return(nil)
-      allow(StudentEnrollmentClassroom).to receive(:overlaps_classroom_period?).and_return(false)
+      allow(StudentEnrollmentClassroom).to receive(:joined_classroom_after_step?).and_return(true)
       expect(report_calculator).to receive(:calculate)
         .with(classroom, discipline, step, ieducar_fallback: false)
         .and_return(nil)
-      expect(report_calculator).to receive(:calculate).with(classroom, discipline, step).and_return(8.0)
-      allow(calculator).to receive(:diary_in_classroom?).and_return(true)
+      expect(report_calculator).to receive(:calculate).with(classroom, discipline, step, {}).and_return(8.0)
 
       expect(calculator.calculate).to eq(8.0)
     end
 
-    it 'keeps an empty step blank when the student already has a diary in the classroom' do
+    it 'mantém a etapa em branco quando o aluno cursou a etapa nesta turma' do
       student = double(:student, id: 1)
       classroom = double(:classroom, id: 2)
       discipline = double(:discipline)
@@ -252,16 +250,17 @@ RSpec.describe ClassCouncilAverageCalculator, type: :service do
       )
 
       allow(StudentAverageCalculator).to receive(:new).with(student).and_return(report_calculator)
+      allow(StudentStepAverage).to receive(:ieducar_average).and_return(nil)
+      allow(StudentEnrollmentClassroom).to receive(:joined_classroom_after_step?).and_return(false)
       expect(report_calculator).to receive(:calculate)
         .with(classroom, discipline, step, ieducar_fallback: false)
         .and_return(nil)
       expect(report_calculator).not_to receive(:calculate).with(classroom, discipline, step)
-      allow(calculator).to receive(:diary_in_classroom?).and_return(true)
 
       expect(calculator.calculate).to be_nil
     end
 
-    it 'uses i-Educar only when the student never had a diary in the classroom' do
+    it 'não busca o i-Educar quando o aluno já estava na turma durante a etapa' do
       student = double(:student, id: 1)
       classroom = double(:classroom, id: 2)
       discipline = double(:discipline)
@@ -275,16 +274,17 @@ RSpec.describe ClassCouncilAverageCalculator, type: :service do
       )
 
       allow(StudentAverageCalculator).to receive(:new).with(student).and_return(report_calculator)
+      allow(StudentStepAverage).to receive(:ieducar_average).and_return(nil)
+      allow(StudentEnrollmentClassroom).to receive(:joined_classroom_after_step?).and_return(false)
       expect(report_calculator).to receive(:calculate)
         .with(classroom, discipline, step, ieducar_fallback: false)
         .and_return(nil)
-      expect(report_calculator).to receive(:calculate).with(classroom, discipline, step).and_return(9.5)
-      allow(calculator).to receive(:diary_in_classroom?).and_return(false)
+      expect(report_calculator).not_to receive(:calculate).with(classroom, discipline, step)
 
-      expect(calculator.calculate).to eq(9.5)
+      expect(calculator.calculate).to be_nil
     end
 
-    it 'fills a blank student report card step from i-Educar' do
+    it 'preenche a etapa vazia do boletim só quando o aluno entrou depois da etapa' do
       student = double(:student, id: 1)
       classroom = double(:classroom, id: 2)
       discipline = double(:discipline)
@@ -299,13 +299,14 @@ RSpec.describe ClassCouncilAverageCalculator, type: :service do
       )
 
       allow(StudentAverageCalculator).to receive(:new).with(student).and_return(report_calculator)
+      allow(StudentStepAverage).to receive(:ieducar_average).and_return(nil)
+      allow(StudentEnrollmentClassroom).to receive(:joined_classroom_after_step?).and_return(true)
       expect(report_calculator).to receive(:calculate)
         .with(classroom, discipline, step, ieducar_fallback: false, student_only: true)
         .and_return(nil)
       expect(report_calculator).to receive(:calculate)
         .with(classroom, discipline, step, student_only: true)
         .and_return(8.0)
-      expect(calculator).not_to receive(:diary_in_classroom?)
 
       expect(calculator.calculate(fill_blank_from_ieducar: true)).to eq(8.0)
     end

@@ -20,9 +20,10 @@ module AvaliationBatchGrades
       )
     end
 
-    def lookup_for_student(student:, classroom_enrollment_ids:, year:, discipline_api_code:, step_number:, classroom_code: nil)
+    def lookup_for_student(student:, classroom_enrollment_ids:, year:, discipline_api_code:, step_number:, classroom_code: nil, classroom: nil, step: nil)
       return StudentAverageFromIeducarFetcher::Lookup.unknown if score_fetcher.blank?
       return StudentAverageFromIeducarFetcher::Lookup.unknown if student.blank? || discipline_api_code.blank? || step_number.blank?
+      return StudentAverageFromIeducarFetcher::Lookup.unknown unless remote_allowed?(student, classroom, step)
 
       entries = enrollment_entries(student, classroom_enrollment_ids, year, classroom_code)
       if score_fetcher.respond_to?(:lookup_from_enrollments)
@@ -33,9 +34,10 @@ module AvaliationBatchGrades
       end
     end
 
-    def concept_lookup_for_student(student:, classroom_enrollment_ids:, year:, discipline_api_code:, step_number:, classroom_code: nil, step: nil)
+    def concept_lookup_for_student(student:, classroom_enrollment_ids:, year:, discipline_api_code:, step_number:, classroom_code: nil, step: nil, classroom: nil)
       return StudentAverageFromIeducarFetcher::Lookup.unknown if score_fetcher.blank?
       return StudentAverageFromIeducarFetcher::Lookup.unknown if student.blank? || discipline_api_code.blank? || step_number.blank?
+      return StudentAverageFromIeducarFetcher::Lookup.unknown unless remote_allowed?(student, classroom, step)
       return StudentAverageFromIeducarFetcher::Lookup.unknown unless score_fetcher.respond_to?(:concept_lookup_from_enrollments)
 
       score_fetcher.concept_lookup_from_enrollments(
@@ -46,6 +48,16 @@ module AvaliationBatchGrades
     end
 
     private
+
+    def remote_allowed?(student, classroom, step)
+      return true if classroom.blank? || step.blank?
+
+      StudentEnrollmentClassroom.joined_classroom_after_step?(
+        student_id: student.id,
+        classroom_id: classroom.id,
+        step: step
+      )
+    end
 
     def score_fetcher
       return @resolved_fetcher if defined?(@resolved_fetcher)

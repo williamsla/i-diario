@@ -551,7 +551,8 @@ class StudentReportCard
 
   def numeric_score(discipline, step)
     # A primeira tela usa só o i-Diário. A consulta ao i-Educar fica para
-    # depois, numa requisição separada, e só preenche a nota que ainda está vazia.
+    # depois, numa requisição separada, e só preenche a nota vazia de quem
+    # entrou na turma depois do fim da etapa.
     ClassCouncilAverageCalculator.new(
       student: student,
       classroom: classroom,

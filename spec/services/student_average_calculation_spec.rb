@@ -481,6 +481,7 @@ RSpec.describe StudentAverageCalculator, type: :service do
 
       before do
         allow(student_notes_query).to receive(:recovery_lowest_note_in_step).and_return(nil)
+        allow(StudentStepAverage).to receive(:ieducar_average).and_return(nil)
         allow(subject).to receive(:fetch_average_from_ieducar).with(classroom, discipline, school_calendar_step).and_return(10.0)
         expect(complementary_exam_calculator).not_to receive(:calculate)
       end
@@ -511,6 +512,7 @@ RSpec.describe StudentAverageCalculator, type: :service do
         allow(TestSettingFetcher).to(
           receive(:current).with(classroom, school_calendar_step).and_return(test_setting)
         )
+        allow(StudentStepAverage).to receive(:ieducar_average).and_return(nil)
         allow(subject).to receive(:fetch_average_from_ieducar).with(classroom, discipline, school_calendar_step).and_return(9.5)
         expect(complementary_exam_calculator).not_to receive(:calculate)
       end
@@ -544,7 +546,7 @@ RSpec.describe StudentAverageCalculator, type: :service do
   def stub_notes_query
     stub_const('StudentNotesQuery', Class.new)
     allow(StudentNotesQuery).to(
-      receive(:new).with(student, discipline, classroom, start_at, end_at).and_return(student_notes_query)
+      receive(:new).with(student, discipline, classroom, start_at, end_at, student_only: false).and_return(student_notes_query)
     )
     allow(student_notes_query).to receive(:daily_note_students).and_return(daily_note_students)
     allow(student_notes_query).to receive(:recovery_diary_records).and_return(recovery_diary_records)
@@ -597,6 +599,8 @@ RSpec.describe StudentAverageCalculator, type: :service do
     allow(recovery_diary_record_1).to receive(:score).and_return(5)
     allow(students_1).to receive(:find_by_student_id).and_return(student_1)
     allow(students_1).to receive(:find_by).and_return(student_1)
+    allow(students_1).to receive(:detect) { |&block| [student_1].detect(&block) }
+    allow(student_1).to receive(:student_id).and_return(student.id)
     allow(student_1).to receive(:score).and_return(score_1)
   end
 
@@ -605,6 +609,8 @@ RSpec.describe StudentAverageCalculator, type: :service do
     allow(recovery_diary_record_2).to receive(:score).and_return(5)
     allow(students_2).to receive(:find_by_student_id).and_return(student_2)
     allow(students_2).to receive(:find_by).and_return(student_2)
+    allow(students_2).to receive(:detect) { |&block| [student_2].detect(&block) }
+    allow(student_2).to receive(:student_id).and_return(student.id)
     allow(student_2).to receive(:score).and_return(score_2)
   end
 

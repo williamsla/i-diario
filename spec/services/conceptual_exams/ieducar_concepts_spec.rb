@@ -25,6 +25,7 @@ RSpec.describe ConceptualExams::IeducarConcepts, type: :service do
   before do
     allow(Discipline).to receive(:find_by).with(id: 4).and_return(discipline)
     allow(ExamRuleFetcher).to receive(:fetch).and_return(nil)
+    allow(StudentStepConcept).to receive(:raw_for).and_return(nil)
     allow(service).to receive(:classroom_secs).and_return([link])
   end
 

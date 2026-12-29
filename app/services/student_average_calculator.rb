@@ -32,9 +32,13 @@ class StudentAverageCalculator
 
     result = calculate_average_by_settings(test_setting)
 
-    # Se o cálculo local retornar nil/blank, tentar buscar do i-educar
+    # Se o cálculo local retornar nil/blank, usar a média já gravada.
+    # A API só entra quando essa média ainda não foi salva.
     if result.blank?
       return nil unless ieducar_fallback
+
+      stored = stored_ieducar_average(classroom, discipline, step)
+      return stored unless stored.nil?
 
       return fetch_average_from_ieducar(classroom, discipline, step)
     end
@@ -185,6 +189,14 @@ class StudentAverageCalculator
     )
   end
 
+  def joined_classroom_after_step?(classroom, step)
+    StudentEnrollmentClassroom.joined_classroom_after_step?(
+      student_id: student.id,
+      classroom_id: classroom.id,
+      step: step
+    )
+  end
+
   def stored_ieducar_average(classroom, discipline, step)
     StudentStepAverage.ieducar_average(
       student: student,
@@ -198,6 +210,10 @@ class StudentAverageCalculator
   end
 
   def fetch_average_from_ieducar(classroom, discipline, step)
+    # Quem cursou a etapa nesta turma fica com a nota do diário.
+    # A API vale só para quem entrou depois que a etapa acabou.
+    return nil unless joined_classroom_after_step?(classroom, step)
+
     ieducar_api_configuration = ReportQueryCache.fetch(:ieducar_api_configuration) do
       IeducarApiConfiguration.current
     end

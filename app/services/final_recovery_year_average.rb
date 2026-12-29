@@ -3,9 +3,9 @@
 # Média do ano usada para não apresentar recuperação final a quem já atingiu
 # a média de promoção com notas que estão só no i-Educar.
 #
-# O exame da turma atual não vê a matrícula anterior. A etapa sem diário local
-# entra com essa média. Ano inteiro lançado nesta turma continua na lista
-# que o i-Educar devolveu.
+# A etapa sem diário local entra com a média já gravada. Se o aluno entrou
+# depois do fim da etapa e essa média ainda não existe, consulta o i-Educar.
+# Ano inteiro lançado nesta turma continua na lista do diário.
 class FinalRecoveryYearAverage
   def initialize(classroom, discipline)
     @classroom = classroom
@@ -55,15 +55,41 @@ class FinalRecoveryYearAverage
     )
     return { score: local, source: :local } if local.present?
 
-    {
-      score: calculator_for(student).calculate(classroom, discipline, step),
-      source: :remote
-    }
+    stored = stored_ieducar_average(student, step)
+    return { score: stored, source: :remote } unless stored.nil?
+
+    # Sem média gravada, consulta o i-Educar só se o aluno entrou depois da etapa.
+    return { score: nil, source: :remote } unless joined_classroom_after_step?(student, step)
+
+    remote = calculator_for(student).calculate(
+      classroom,
+      discipline,
+      step,
+      ieducar_fallback: true
+    )
+    { score: remote, source: :remote }
+  end
+
+  def joined_classroom_after_step?(student, step)
+    StudentEnrollmentClassroom.joined_classroom_after_step?(
+      student_id: student.id,
+      classroom_id: classroom.id,
+      step: step
+    )
   end
 
   def calculator_for(student)
     @calculators ||= {}
     @calculators[student.id] ||= StudentAverageCalculator.new(student)
+  end
+
+  def stored_ieducar_average(student, step)
+    StudentStepAverage.ieducar_average(
+      student: student,
+      classroom: classroom,
+      discipline: discipline,
+      step: step
+    )
   end
 
   def round_average(score)

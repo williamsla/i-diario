@@ -321,7 +321,9 @@ module AvaliationBatchGrades
         year: classroom_record.year,
         discipline_api_code: discipline.api_code,
         step_number: step.step_number,
-        classroom_code: classroom_api_code
+        classroom_code: classroom_api_code,
+        classroom: classroom_record,
+        step: step
       )
       if lookup.found?
         return StudentStepAverage.keep_ieducar!(

@@ -43,6 +43,24 @@ class StudentEnrollmentClassroom < ActiveRecord::Base
 
   delegate :student_id, to: :student_enrollment, allow_nil: true
 
+  # Entrou nesta turma depois que a etapa acabou. Quem já estava na turma
+  # até o último dia da etapa cursou a etapa aqui.
+  def self.joined_classroom_after_step?(student_id:, classroom_id:, step:)
+    return false if student_id.blank? || classroom_id.blank? || step.blank?
+    return false unless step.respond_to?(:end_at)
+
+    cutoff = coerce_date(step.end_at)
+    return false if cutoff.blank?
+
+    joined_dates = by_classroom(classroom_id).by_student(student_id).map { |link|
+      coerce_date(link.joined_at)
+    }.compact
+    return false if joined_dates.blank?
+    return false if joined_dates.any? { |joined| joined <= cutoff }
+
+    joined_dates.any? { |joined| joined > cutoff }
+  end
+
   # Enturmação desta turma que cruza o período. Saída em branco significa que
   # o aluno ainda está na turma.
   def self.overlaps_classroom_period?(student_id:, classroom_id:, start_at:, end_at:)

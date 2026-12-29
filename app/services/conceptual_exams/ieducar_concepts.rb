@@ -148,7 +148,8 @@ module ConceptualExams
         discipline_api_code: discipline.api_code,
         step_number: step.step_number,
         classroom_code: classroom.api_code,
-        step: step
+        step: step,
+        classroom: classroom
       )
       if lookup.found?
         StudentStepConcept.keep_ieducar!(

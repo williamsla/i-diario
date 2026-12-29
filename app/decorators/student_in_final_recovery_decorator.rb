@@ -6,6 +6,10 @@ class StudentInFinalRecoveryDecorator
 
   attr_writer :needed_score
 
+  def needed_score_value
+    @needed_score
+  end
+
   def needed_score
     return nil if @needed_score.nil?
     
