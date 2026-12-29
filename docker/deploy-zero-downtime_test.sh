@@ -86,6 +86,29 @@ case "$cmd" in
     container="${1:-}"
     shift || true
     if [ "${1:-}" = "ruby" ]; then
+      shift || true
+      ruby_src="$*"
+      if [[ "$ruby_src" == *NGINX_PROBE* ]]; then
+        slot="$(grep -oE 'app-(blue|green)' "$(dirname "$STATE")/docker/nginx.conf" | head -1)"
+        case "${MOCK_NGINX_PROBE:-ok}" in
+          fail)
+            printf 'HTTP/1.1 502\nX-Idiario-Upstream: %s\n' "$slot"
+            exit 0
+            ;;
+          wrong-slot)
+            printf 'HTTP/1.1 200\nX-Idiario-Upstream: app-blue\n'
+            exit 0
+            ;;
+          redirect)
+            printf 'HTTP/1.1 301\nX-Idiario-Upstream: %s\n' "$slot"
+            exit 0
+            ;;
+          *)
+            printf 'HTTP/1.1 200\nX-Idiario-Upstream: %s\n' "$slot"
+            exit 0
+            ;;
+        esac
+      fi
       if [ "${MOCK_CONTAINER_HTTP:-ok}" = "fail" ]; then
         exit 1
       fi
@@ -97,23 +120,6 @@ case "$cmd" in
     if [ "${1:-}" = "grep" ]; then
       grep -oE 'app-(blue|green)' "$(dirname "$STATE")/docker/nginx.conf" | head -1
       exit 0
-    fi
-    if [ "${1:-}" = "wget" ]; then
-      slot="$(grep -oE 'app-(blue|green)' "$(dirname "$STATE")/docker/nginx.conf" | head -1)"
-      case "${MOCK_NGINX_PROBE:-ok}" in
-        fail)
-          printf '  HTTP/1.1 502 Bad Gateway\n  X-Idiario-Upstream: %s\n' "$slot" >&2
-          exit 1
-          ;;
-        wrong-slot)
-          printf '  HTTP/1.1 200 OK\n  X-Idiario-Upstream: app-blue\n' >&2
-          exit 0
-          ;;
-        *)
-          printf '  HTTP/1.1 200 OK\n  X-Idiario-Upstream: %s\n' "$slot" >&2
-          exit 0
-          ;;
-      esac
     fi
     if [ "${1:-}" = "sh" ]; then
       exit 1
@@ -189,6 +195,14 @@ cleanup_fixture
 
 echo "==> Troca confirmada pelo Nginx"
 run_deploy ok ok
+assert_eq "sai com sucesso" "0" "$STATUS"
+assert_contains "nginx.conf aponta para green" "$NGINX_CONF" "set \$backend app-green"
+assert_contains "para o blue depois da confirmação" "$DOCKER_LOG" "stop --time 300 idiario-app-blue"
+assert_not_contains "não desliga o green no sucesso" "$DOCKER_LOG" "stop app-green"
+cleanup_fixture
+
+echo "==> Nginx devolve 301 do force_ssl pelo slot novo"
+run_deploy ok redirect
 assert_eq "sai com sucesso" "0" "$STATUS"
 assert_contains "nginx.conf aponta para green" "$NGINX_CONF" "set \$backend app-green"
 assert_contains "para o blue depois da confirmação" "$DOCKER_LOG" "stop --time 300 idiario-app-blue"

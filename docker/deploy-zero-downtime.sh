@@ -60,6 +60,7 @@ wait_healthy() {
 
 # A porta 3000 pode abrir antes do Rails responder. O deploy só segue
 # quando a página de login volta 2xx/3xx de dentro do container novo.
+# X-Forwarded-Proto evita o 301 do force_ssl, que o BusyBox trata mal.
 container_http_ok() {
   local container="$1"
   docker exec "$container" ruby -rnet/http -ruri -e '
@@ -67,7 +68,9 @@ container_http_ok() {
     http = Net::HTTP.new(uri.host, uri.port)
     http.open_timeout = 5
     http.read_timeout = 10
-    response = http.get(uri.request_uri)
+    request = Net::HTTP::Get.new(uri.request_uri)
+    request["X-Forwarded-Proto"] = "https"
+    response = http.request(request)
     code = response.code.to_i
     exit(code >= 200 && code < 400 ? 0 : 1)
   ' >/dev/null 2>&1
@@ -92,15 +95,39 @@ wait_container_http() {
 }
 
 # Pedido real pelo Nginx. O cabeçalho X-Idiario-Upstream diz qual slot atendeu.
+# O wget do Alpine segue o 301 do force_ssl para HTTPS e não mostra o cabeçalho
+# nessa primeira resposta. O Ruby lê só a primeira resposta e não segue redirect.
 nginx_probe_output() {
-  docker exec idiario-nginx-prod wget -S -O /dev/null -T 15 "http://127.0.0.1/usuarios/logar" 2>&1 || true
+  docker exec "$NEW_CONTAINER" ruby -rnet/http -e '
+    # NGINX_PROBE
+    hosts = ["idiario-nginx-prod", "nginx"]
+    last_error = nil
+    hosts.each do |host|
+      begin
+        http = Net::HTTP.new(host, 80)
+        http.open_timeout = 5
+        http.read_timeout = 10
+        request = Net::HTTP::Get.new("/usuarios/logar")
+        request["X-Forwarded-Proto"] = "https"
+        request["Host"] = "localhost"
+        response = http.request(request)
+        puts "HTTP/1.1 #{response.code}"
+        puts "X-Idiario-Upstream: #{response["X-Idiario-Upstream"]}"
+        exit 0
+      rescue StandardError => error
+        last_error = error
+      end
+    end
+    warn(last_error ? last_error.message : "nginx probe failed")
+    exit 1
+  ' 2>&1 || true
 }
 
 nginx_serves_slot() {
   local slot="$1"
   local output status upstream
   output="$(nginx_probe_output)"
-  status="$(printf '%s\n' "$output" | awk 'BEGIN { code = "" } $1 ~ /^HTTP\// { code = $2 } END { print code }')"
+  status="$(printf '%s\n' "$output" | awk 'BEGIN { code = "" } $1 ~ /^HTTP\// && code == "" { code = $2 } END { print code }')"
   upstream="$(printf '%s\n' "$output" | awk 'tolower($1) == "x-idiario-upstream:" { print $2; exit }')"
   [ -n "$status" ] && [ "$status" -ge 200 ] && [ "$status" -lt 400 ] && [ "$upstream" = "$slot" ]
 }
