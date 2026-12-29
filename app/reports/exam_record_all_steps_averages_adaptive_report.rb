@@ -94,6 +94,7 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
     stage_averages = {}
     final_recoveries = {}
     final_averages = {}
+    recoveries_by_enrollment = {}
 
     # Dividir etapas em semestres (para definir cores)
     total_steps = @steps.size
@@ -129,6 +130,7 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
         step_recoveries[student_enrollment.id] << step_recovery_score
         recoveries_by_step[step.step_number] = step_recovery_score
       end
+      recoveries_by_enrollment[student_enrollment.id] = recoveries_by_step
 
       # Buscar recuperação final
       final_recovery_record = FinalRecoveryDiaryRecord
@@ -192,7 +194,9 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
       labels[student_enrollment.id] = situation_label(
         student_enrollment,
         final_averages[student_enrollment.id],
-        final_recoveries[student_enrollment.id]
+        final_recoveries[student_enrollment.id],
+        step_scores: step_averages[student_enrollment.id],
+        step_recoveries: recoveries_by_enrollment[student_enrollment.id]
       )
     end
 
@@ -236,13 +240,16 @@ class ExamRecordAllStepsAveragesAdaptiveReport < BaseReport
   end
 
 
-  def situation_label(student_enrollment, final_average, final_recovery)
+  def situation_label(student_enrollment, final_average, final_recovery, step_scores: nil, step_recoveries: {})
     DiaryDisciplineSituation.label(
       student_enrollment: student_enrollment,
       classroom: @classroom,
       steps: @steps,
       final_average: final_average,
-      final_recovery: final_recovery
+      final_recovery: final_recovery,
+      step_scores: step_scores,
+      step_recoveries: step_recoveries,
+      discipline_id: @discipline.id
     )
   end
 

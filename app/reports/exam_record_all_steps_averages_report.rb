@@ -101,6 +101,7 @@ class ExamRecordAllStepsAveragesReport < BaseReport
     semester_averages = {}
     final_recoveries = {}
     final_averages = {}
+    recoveries_by_enrollment = {}
 
     # Dividir etapas em semestres (geralmente metade das etapas por semestre)
     total_steps = @steps.size
@@ -231,6 +232,7 @@ class ExamRecordAllStepsAveragesReport < BaseReport
       recoveries_by_step[first_recovery_step.step_number] = rec_first_semester_score if first_recovery_step
       recoveries_by_step[second_recovery_step.step_number] = rec_second_semester_score if second_recovery_step
       recoveries_by_step[two_step_recovery_step.step_number] = semester_recoveries[student_enrollment.id] if two_step_layout && two_step_recovery_step
+      recoveries_by_enrollment[student_enrollment.id] = recoveries_by_step
 
       exam_rule = ExamRuleFetcher.fetch(@classroom, student) || @classroom.first_exam_rule
       result = FinalAverageCalculator.new(
@@ -299,7 +301,9 @@ class ExamRecordAllStepsAveragesReport < BaseReport
       labels[student_enrollment.id] = situation_label(
         student_enrollment,
         final_averages[student_enrollment.id],
-        final_recoveries[student_enrollment.id]
+        final_recoveries[student_enrollment.id],
+        step_scores: step_averages[student_enrollment.id],
+        step_recoveries: recoveries_by_enrollment[student_enrollment.id]
       )
     end
 
@@ -360,13 +364,16 @@ class ExamRecordAllStepsAveragesReport < BaseReport
   end
 
 
-  def situation_label(student_enrollment, final_average, final_recovery)
+  def situation_label(student_enrollment, final_average, final_recovery, step_scores: nil, step_recoveries: {})
     DiaryDisciplineSituation.label(
       student_enrollment: student_enrollment,
       classroom: @classroom,
       steps: @steps,
       final_average: final_average,
-      final_recovery: final_recovery
+      final_recovery: final_recovery,
+      step_scores: step_scores,
+      step_recoveries: step_recoveries,
+      discipline_id: @discipline.id
     )
   end
 

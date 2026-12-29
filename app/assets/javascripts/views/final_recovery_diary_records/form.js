@@ -41,7 +41,7 @@ $(function () {
     flashMessages.error('Ocorreu um erro ao buscar as disciplinas da turma selecionada.');
   };
 
-  function fetchStudentsInFinalRecovery() {
+  function fetchStudentsInFinalRecovery(savedScores) {
     var classroom_id = $classroom.select2('val');
     var discipline_id = $discipline.select2('val');
 
@@ -53,14 +53,17 @@ $(function () {
           discipline_id: discipline_id,
           format: 'json'
         }),
-        success: handleFetchStudentsInFinalRecoverySuccess,
+        success: function (data) {
+          handleFetchStudentsInFinalRecoverySuccess(data, savedScores);
+        },
         error: handleFetchStudentsInFinalRecoveryError
       });
     }
   };
 
-  function handleFetchStudentsInFinalRecoverySuccess(data) {
+  function handleFetchStudentsInFinalRecoverySuccess(data, savedScores) {
     var students = data.students
+    savedScores = savedScores || {};
     if (!_.isEmpty(students)) {
       var element_counter = 0;
 
@@ -73,6 +76,7 @@ $(function () {
           id: student.id,
           name: student.name,
           needed_score: student.needed_score,
+          score: savedScores[student.id] || savedScores[String(student.id)] || '',
           element_id: element_id
         });
 
@@ -81,6 +85,22 @@ $(function () {
 
       loadDecimalMasks();
     }
+  };
+
+  function collectSavedScores() {
+    var scores = {};
+
+    $('#recovery-diary-record-students .nested-fields').each(function () {
+      var $row = $(this);
+      var studentId = $row.find('input[id$=_student_id]').val();
+      var score = $row.find('input[id$=_score]').val();
+
+      if (!_.isEmpty(studentId) && !_.isEmpty(score)) {
+        scores[studentId] = score;
+      }
+    });
+
+    return scores;
   };
 
   function handleFetchStudentsInFinalRecoveryError() {
@@ -129,7 +149,8 @@ $(function () {
 
   // On load
 
+  var savedScores = collectSavedScores();
   removeStudents();
-  fetchStudentsInFinalRecovery();
+  fetchStudentsInFinalRecovery(savedScores);
   loadDecimalMasks();
 });

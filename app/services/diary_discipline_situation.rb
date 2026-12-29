@@ -24,7 +24,7 @@ class DiaryDisciplineSituation
     StudentEnrollmentStatus::DISAPPROVED_BY_FAULTS
   ].freeze
 
-  def self.label(student_enrollment:, classroom:, steps:, final_average:, final_recovery:, uses_conceptual: false, dependence: false)
+  def self.label(student_enrollment:, classroom:, steps:, final_average:, final_recovery:, uses_conceptual: false, dependence: false, step_scores: nil, step_recoveries: {}, discipline_id: nil)
     new(
       student_enrollment: student_enrollment,
       classroom: classroom,
@@ -32,11 +32,14 @@ class DiaryDisciplineSituation
       final_average: final_average,
       final_recovery: final_recovery,
       uses_conceptual: uses_conceptual,
-      dependence: dependence
+      dependence: dependence,
+      step_scores: step_scores,
+      step_recoveries: step_recoveries,
+      discipline_id: discipline_id
     ).label
   end
 
-  def initialize(student_enrollment:, classroom:, steps:, final_average:, final_recovery:, uses_conceptual:, dependence:)
+  def initialize(student_enrollment:, classroom:, steps:, final_average:, final_recovery:, uses_conceptual:, dependence:, step_scores: nil, step_recoveries: {}, discipline_id: nil)
     @student_enrollment = student_enrollment
     @classroom = classroom
     @steps = Array(steps)
@@ -44,6 +47,9 @@ class DiaryDisciplineSituation
     @final_recovery = final_recovery
     @uses_conceptual = uses_conceptual
     @dependence = dependence
+    @step_scores = step_scores
+    @step_recoveries = step_recoveries || {}
+    @discipline_id = discipline_id
   end
 
   def label
@@ -57,7 +63,7 @@ class DiaryDisciplineSituation
     threshold = promotion_average
     return enrollment_label if threshold.blank?
     return 'Aprovado' unless @final_average.to_f < threshold.to_f
-    return 'Em exame' if @final_recovery.blank? && recovery_open?
+    return 'Em exame' if @final_recovery.blank? && recovery_open? && recovery_can_reach_promotion?(threshold)
 
     'Reprovado'
   end
@@ -86,6 +92,34 @@ class DiaryDisciplineSituation
   def recovery_open?
     rule = exam_rule
     rule.present? && rule.recovery_type.to_i != RecoveryTypes::DONT_USE
+  end
+
+  # Com a fórmula da recuperação, média 0 só vai a exame se ainda der para
+  # alcançar a promoção com a nota máxima. Sem fórmula, mantém o exame.
+  def recovery_can_reach_promotion?(threshold)
+    return true if @step_scores.blank?
+
+    rule = AverageFormulaResolver.ensure_for(exam_rule)
+    return true if rule.blank? || rule.recovery_formula_expression.blank?
+
+    best = FinalAverageCalculator.new(
+      classroom: @classroom,
+      exam_rule: rule,
+      step_scores: @step_scores,
+      step_recoveries: @step_recoveries,
+      final_recovery: maximum_recovery_score(rule),
+      student_id: @student_enrollment.student_id,
+      discipline_id: @discipline_id,
+      steps: @steps
+    ).final_average
+    return true if best.nil?
+
+    best.to_f >= threshold.to_f
+  end
+
+  def maximum_recovery_score(rule)
+    maximum = rule.try(:final_recovery_maximum_score).to_f
+    maximum.positive? ? maximum : 10.0
   end
 
   def promotion_average

@@ -169,6 +169,33 @@ RSpec.describe ExamRecordAllStepsAveragesAdaptiveReport, type: :report do
       expect(text).not_to include('Reprovado')
     end
 
+    it 'reprova quando a média zero não alcança a promoção nem com a recuperação máxima' do
+      enrollment.student.update!(name: 'Ana Souza')
+      update_classroom_rules(
+        recovery_type: RecoveryTypes::PARALLEL,
+        parallel_exams_calculation_type: ParallelExamsCalculationTypes::SUBSTITUTION,
+        recovery_formula: '((Se / Et * 2) + (Rc * 1)) / 3',
+        average_formula: 'Se / Et',
+        average_for_promotion: 6.0,
+        final_recovery_maximum_score: 10
+      )
+      classroom.calendar.classroom_steps.max_by(&:step_number).update_columns(start_at: Date.current)
+      enrollment.update!(api_code: '99', status: StudentEnrollmentStatus::STUDYING)
+      allow(StudentDisciplineSituationFromIeducarFetcher).to receive(:by_enrollment).and_return('99' => 'Cursando')
+      allow_any_instance_of(ClassCouncilAverageCalculator).to receive(:calculate).and_return(0.0)
+      fetcher = instance_double(SchoolTermRecoveryScoresFetcher)
+      allow(SchoolTermRecoveryScoresFetcher).to receive(:new).and_return(fetcher)
+      allow(fetcher).to receive(:score_for).and_return(nil)
+      allow(AverageFormulaResolver).to receive(:ensure_for) { |rule| rule }
+      allow(FinalRecoveryDiaryRecord).to receive_message_chain(:joins, :where, :where, :where, :first)
+        .and_return(nil)
+
+      text = render_report
+
+      expect(text).to include('Reprovado')
+      expect(text).not_to include('Em exame')
+    end
+
     it 'não troca a média final pela recuperação quando a regra ainda não tem fórmula' do
       enrollment.student.update!(name: 'Ana Souza')
       update_classroom_rules(

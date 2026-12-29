@@ -20,11 +20,42 @@ class StudentsInFinalRecoveryFromDiary
     []
   end
 
+  def unreachable_recovery?(student_id)
+    return false if classroom.blank? || discipline.blank? || steps.blank? || student_id.blank?
+
+    enrollment = enrollments.detect { |item| item.student_id == student_id.to_i }
+    return false if enrollment.blank?
+
+    situation_for(enrollment) == 'Reprovado'
+  rescue StandardError => error
+    Rails.logger.error(
+      "Erro ao conferir recuperação inalcançável do aluno #{student_id}: #{error.message}"
+    )
+    false
+  end
+
   private
 
   attr_reader :classroom, :discipline
 
   def decorated_if_in_exam(enrollment)
+    student = enrollment.student
+    return if student.blank?
+    return if conceptual?(student)
+
+    situation = situation_for(enrollment)
+    return unless situation == 'Em exame'
+
+    step_scores = step_scores_for(student)
+    recoveries = recoveries_for(student)
+    exam_rule = ExamRuleFetcher.fetch(classroom, student) || classroom.first_exam_rule
+
+    decorated = StudentInFinalRecoveryDecorator.new(student)
+    decorated.needed_score = needed_score_for(student, exam_rule, step_scores, recoveries)
+    decorated
+  end
+
+  def situation_for(enrollment)
     student = enrollment.student
     return if student.blank?
     return if conceptual?(student)
@@ -42,18 +73,16 @@ class StudentsInFinalRecoveryFromDiary
       steps: steps
     ).final_average
 
-    situation = DiaryDisciplineSituation.label(
+    DiaryDisciplineSituation.label(
       student_enrollment: enrollment,
       classroom: classroom,
       steps: steps,
       final_average: final_average,
-      final_recovery: nil
+      final_recovery: final_recovery_score_for(student),
+      step_scores: step_scores,
+      step_recoveries: recoveries,
+      discipline_id: discipline.id
     )
-    return unless situation == 'Em exame'
-
-    decorated = StudentInFinalRecoveryDecorator.new(student)
-    decorated.needed_score = needed_score_for(student, exam_rule, step_scores, recoveries)
-    decorated
   end
 
   def needed_score_for(student, exam_rule, step_scores, recoveries)
@@ -101,6 +130,35 @@ class StudentsInFinalRecoveryFromDiary
 
   def recovery_scores
     @recovery_scores ||= SchoolTermRecoveryScoresFetcher.new(classroom, discipline, steps)
+  end
+
+  def final_recovery_score_for(student)
+    final_recovery_scores[student.id]
+  end
+
+  def final_recovery_scores
+    @final_recovery_scores ||= begin
+      calendar_id = StepsFetcher.new(classroom).school_calendar.try(:id)
+      if calendar_id.blank?
+        {}
+      else
+        scores = {}
+        FinalRecoveryDiaryRecord
+          .joins(recovery_diary_record: :students)
+          .where(recovery_diary_records: { classroom_id: classroom.id, discipline_id: discipline.id })
+          .where(school_calendar_id: calendar_id)
+          .includes(recovery_diary_record: :students)
+          .each do |record|
+            record.recovery_diary_record.students.each do |recovery_student|
+              next if recovery_student.score.nil?
+              next if scores.key?(recovery_student.student_id)
+
+              scores[recovery_student.student_id] = recovery_student.score
+            end
+          end
+        scores
+      end
+    end
   end
 
   def enrollments

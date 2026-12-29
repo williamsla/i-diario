@@ -58,6 +58,15 @@ RSpec.describe FinalAverageCalculator, type: :service do
     expect(result.final_average).to be_within(0.001).of(8.375)
   end
 
+  it 'aplica a fórmula ponderada do município depois da recuperação final' do
+    exam_rule.update!(recovery_formula: '((Se / Et * 2) + (Rc * 1)) / 3')
+
+    result = calculate(step_scores: [0.0, 0.0, 0.0, 0.0], final_recovery: 10.0)
+
+    expect(result.stage_average).to be_within(0.001).of(0.0)
+    expect(result.final_average).to be_within(0.001).of(3.333)
+  end
+
   it 'não troca a média pela recuperação quando a regra ainda não tem fórmula' do
     exam_rule.update!(recovery_formula: nil, average_formula: nil)
 

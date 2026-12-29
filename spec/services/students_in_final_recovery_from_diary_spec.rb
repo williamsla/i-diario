@@ -60,4 +60,36 @@ RSpec.describe StudentsInFinalRecoveryFromDiary, type: :service do
 
     expect(described_class.new(classroom, discipline).fetch).to eq([])
   end
+
+  it 'não lista o aluno cuja média não alcança a promoção nem com a recuperação máxima' do
+    classroom.first_exam_rule.update!(
+      recovery_formula: '((Se / Et * 2) + (Rc * 1)) / 3',
+      average_formula: 'Se / Et'
+    )
+    stub_step_averages([0.0, 0.0, 0.0, 0.0])
+
+    expect(described_class.new(classroom, discipline).fetch).to eq([])
+    expect(described_class.new(classroom, discipline).unreachable_recovery?(student.id)).to eq(true)
+  end
+
+  it 'não lista o aluno que já tem nota de recuperação final lançada' do
+    stub_step_averages([5.0, 1.0, 0.0, 0.0])
+    calendar = StepsFetcher.new(classroom).school_calendar
+    recovery = build(
+      :recovery_diary_record,
+      :with_teacher_discipline_classroom,
+      classroom: classroom,
+      discipline: discipline,
+      unity: classroom.unity,
+      recorded_at: Date.current
+    )
+    recovery.students.build(student: student, score: 6.0)
+    recovery.save!
+    FinalRecoveryDiaryRecord.create!(
+      recovery_diary_record: recovery,
+      school_calendar: calendar
+    )
+
+    expect(described_class.new(classroom, discipline).fetch).to eq([])
+  end
 end

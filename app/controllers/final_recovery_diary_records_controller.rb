@@ -15,6 +15,12 @@ class FinalRecoveryDiaryRecordsController < ApplicationController
   end
 
   def new
+    existing_record = existing_final_recovery_record
+    if existing_record
+      redirect_to edit_final_recovery_diary_record_path(existing_record)
+      return
+    end
+
     @final_recovery_diary_record = FinalRecoveryDiaryRecord.new.localized
     @final_recovery_diary_record.school_calendar = current_school_calendar
     @final_recovery_diary_record.build_recovery_diary_record
@@ -63,10 +69,7 @@ class FinalRecoveryDiaryRecordsController < ApplicationController
     students_in_final_recovery = fetch_final_recoveries_by_classroom
 
     add_missing_students(students_in_final_recovery)
-
-    @final_recovery_diary_record.recovery_diary_record.students.each do |record_student|
-      record_student.student = fetch_student_in_final_recovery(record_student.student.id)
-    end
+    decorate_students(students_in_final_recovery)
 
     number_of_decimal_places
   end
@@ -175,24 +178,20 @@ class FinalRecoveryDiaryRecordsController < ApplicationController
       )
   end
 
-  def fetch_student_in_final_recovery(student_id)
-    classroom_id = @final_recovery_diary_record.recovery_diary_record.classroom_id
-    discipline_id = @final_recovery_diary_record.recovery_diary_record.discipline_id
+  def existing_final_recovery_record
+    return if current_user_classroom.blank? || current_user_discipline.blank? || current_school_calendar.blank?
 
-    return unless classroom_id && discipline_id
-
-    StudentInFinalRecoveryFetcher.new(api_configuration)
-      .fetch(
-        @final_recovery_diary_record.recovery_diary_record.classroom_id,
-        @final_recovery_diary_record.recovery_diary_record.discipline_id,
-        student_id
-      )
+    FinalRecoveryDiaryRecord
+      .by_classroom_id(current_user_classroom.id)
+      .by_discipline_id(current_user_discipline.id)
+      .by_school_calendar_id(current_school_calendar.id)
+      .first
   end
 
   def add_missing_students(students_in_final_recovery)
     current_students_ids = @final_recovery_diary_record.recovery_diary_record.students.map(&:student_id)
 
-    students_missing = students_in_final_recovery.select do |student_in_final_recovery|
+    students_missing = Array(students_in_final_recovery).select do |student_in_final_recovery|
       !current_students_ids.include?(student_in_final_recovery.id)
     end
 
@@ -202,10 +201,11 @@ class FinalRecoveryDiaryRecordsController < ApplicationController
   end
 
   def decorate_students(students_in_final_recovery)
+    students_by_id = Array(students_in_final_recovery).index_by(&:id)
+
     @final_recovery_diary_record.recovery_diary_record.students.reject(&:marked_for_destruction?).each do |student|
-      student.student = students_in_final_recovery.find { |student_in_final_recovery|
-        student_in_final_recovery.id == student.student_id
-      }
+      decorated = students_by_id[student.student_id]
+      student.student = decorated if decorated
     end
   end
 

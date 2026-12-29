@@ -160,7 +160,9 @@ class ExamStepAverageReport < BaseReport
         student_enrollment,
         students[student_enrollment.id][:final_average],
         final_recovery,
-        uses_conceptual
+        uses_conceptual,
+        step_scores: students[student_enrollment.id][:scores_number],
+        step_recoveries: students[student_enrollment.id][:recoveries_by_step]
       )
     end
 
@@ -247,7 +249,9 @@ class ExamStepAverageReport < BaseReport
           student_enrollment,
           summary[:final_average],
           final_recovery,
-          uses_conceptual
+          uses_conceptual,
+          step_scores: step_scores,
+          step_recoveries: semestral_recoveries_by_step(recovery_scores, student.id, groups)
         ),
         cells: semestral_score_cells(step_scores, summary, groups, uses_conceptual, promotion_average)
       }
@@ -752,7 +756,7 @@ class ExamStepAverageReport < BaseReport
 
   # A situação sai da média calculada pela fórmula no diário.
   # Transferência, conselho, faltas e dependência continuam os da matrícula.
-  def discipline_situation_label(student_enrollment, final_average, final_recovery, uses_conceptual)
+  def discipline_situation_label(student_enrollment, final_average, final_recovery, uses_conceptual, step_scores: nil, step_recoveries: {})
     DiaryDisciplineSituation.label(
       student_enrollment: student_enrollment,
       classroom: classroom,
@@ -760,7 +764,10 @@ class ExamStepAverageReport < BaseReport
       final_average: final_average,
       final_recovery: final_recovery,
       uses_conceptual: uses_conceptual,
-      dependence: dependence_enrollment_ids.include?(student_enrollment.id)
+      dependence: dependence_enrollment_ids.include?(student_enrollment.id),
+      step_scores: step_scores,
+      step_recoveries: step_recoveries,
+      discipline_id: discipline.id
     )
   end
 

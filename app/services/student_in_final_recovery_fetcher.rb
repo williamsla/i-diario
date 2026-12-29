@@ -8,20 +8,26 @@ class StudentInFinalRecoveryFetcher
     discipline_api_code = Discipline.find(discipline_id).api_code
     student_api_code = Student.find(student_id).api_code
 
+    student = Student.find_by(api_code: student_api_code)
+    decorated_student = StudentInFinalRecoveryDecorator.new(student)
+
     result = api.fetch(
       classroom_api_code: classroom_api_code,
       discipline_api_code: discipline_api_code
     )
 
-    api_students = result['alunos']
-
-    student = Student.find_by(api_code: student_api_code)
-    decorated_student = StudentInFinalRecoveryDecorator.new(student)
-    api_result = api_students.find { |api_student| api_student['id'] == student.api_code }
+    api_students = result.is_a?(Hash) ? Array(result['alunos']) : []
+    api_result = api_students.find { |api_student| api_student['id'].to_s == student.api_code.to_s }
     if api_result
       decorated_student.needed_score = api_result['nota_exame'].to_f
     end
     decorated_student
+  rescue StandardError => error
+    Rails.logger.error(
+      "Erro ao buscar recuperação final do aluno #{student_id} na turma #{classroom_id}: #{error.message}"
+    )
+    student = Student.find_by(id: student_id)
+    StudentInFinalRecoveryDecorator.new(student) if student
   end
 
   private

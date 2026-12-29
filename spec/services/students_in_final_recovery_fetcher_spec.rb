@@ -21,6 +21,7 @@ RSpec.describe StudentsInFinalRecoveryFetcher, type: :service do
     allow(FinalRecoveryYearAverage).to receive(:new).with(classroom, discipline).and_return(year_average)
     allow(StudentsInFinalRecoveryFromDiary).to receive(:new).with(classroom, discipline).and_return(diary_finder)
     allow(diary_finder).to receive(:fetch).and_return([])
+    allow(diary_finder).to receive(:unreachable_recovery?).and_return(false)
     allow(year_average).to receive(:without_promoted) { |students| students }
   end
 
@@ -50,5 +51,11 @@ RSpec.describe StudentsInFinalRecoveryFetcher, type: :service do
     allow(diary_finder).to receive(:fetch).and_return([diary_student])
 
     expect(described_class.new(configuration).fetch(1, 2)).to eq([diary_student])
+  end
+
+  it 'retira o aluno que o i-Educar ainda lista e a recuperação máxima não promove' do
+    allow(diary_finder).to receive(:unreachable_recovery?).with(5).and_return(true)
+
+    expect(described_class.new(configuration).fetch(1, 2)).to eq([])
   end
 end

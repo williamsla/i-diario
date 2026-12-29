@@ -12,7 +12,8 @@ class StudentsInFinalRecoveryFetcher
       StudentsInFinalRecoveryFromDiary.new(classroom, discipline).fetch
     )
 
-    FinalRecoveryYearAverage.new(classroom, discipline).without_promoted(in_exam)
+    promoted = FinalRecoveryYearAverage.new(classroom, discipline).without_promoted(in_exam)
+    without_unreachable_recovery(classroom, discipline, promoted)
   end
 
   private
@@ -41,6 +42,16 @@ class StudentsInFinalRecoveryFetcher
       "Erro ao buscar alunos em exame no i-Educar da turma #{classroom.try(:id)}: #{error.message}"
     )
     []
+  end
+
+  def without_unreachable_recovery(classroom, discipline, students)
+    finder = StudentsInFinalRecoveryFromDiary.new(classroom, discipline)
+    Array(students).reject { |student| finder.unreachable_recovery?(student_id_of(student)) }
+  rescue StandardError => error
+    Rails.logger.error(
+      "Erro ao conferir se a recuperação ainda alcança a promoção na turma #{classroom.try(:id)}: #{error.message}"
+    )
+    students
   end
 
   def merge_students(ieducar_students, diary_students)
