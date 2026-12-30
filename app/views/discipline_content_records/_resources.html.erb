@@ -8,7 +8,10 @@
       <tr>
         <td class="record_date">
           <span class="record-date-value"><%= l(discipline_content_record.content_record.record_date) %></span>
-          <%= optional_holiday_makeup_badge(discipline_content_record.content_record.classroom, discipline_content_record.content_record.record_date) %>
+          <%= content_record_optional_holiday_makeup_badge(
+                discipline_content_record.content_record,
+                discipline_id: discipline_content_record.discipline_id
+              ) %>
           <%= content_record_entry_type_badge(discipline_content_record.content_record) %>
         </td>
         <td><%= discipline_content_record.content_record.student %></td>

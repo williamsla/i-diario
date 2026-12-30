@@ -29,9 +29,8 @@
       <div class="row">
         <div class="col col-sm-4">
           <%= content_record.input :record_date, as: :date, readonly: true %>
-          <%= optional_holiday_makeup_badge(
-                @knowledge_area_content_record.content_record.classroom,
-                @knowledge_area_content_record.content_record.record_date
+          <%= content_record_optional_holiday_makeup_badge(
+                @knowledge_area_content_record.content_record
               ) %>
           <%= content_record_entry_type_badge(@knowledge_area_content_record.content_record) %>
         </div>

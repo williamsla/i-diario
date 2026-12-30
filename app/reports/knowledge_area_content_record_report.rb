@@ -247,7 +247,7 @@ class KnowledgeAreaContentRecordReport < BaseReport
   end
 
   def render_registered_days_count(records)
-    days_count = records.map { |record| record.content_record.record_date }.uniq.size
+    days_count = registered_content_days_count(records)
 
     move_down 4
     text("Dias registrados: #{days_count}", size: 9, style: :bold, align: :right)

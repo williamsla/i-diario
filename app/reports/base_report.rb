@@ -49,6 +49,24 @@ class BaseReport
     [width_of('Atividade extra', size: 8) + 8, width_of('99/99', size: 8) + 6].max
   end
 
+  # A aula normal do dia conta uma vez. Reposição e atividade extra entram à parte,
+  # inclusive quando caem na mesma data de um registro regular.
+  def registered_content_days_count(records)
+    regular_dates = []
+    additional_count = 0
+
+    Array(records).each do |record|
+      content_record = record.content_record
+      if content_record.additional_entry?
+        additional_count += 1
+      else
+        regular_dates << content_record.record_date
+      end
+    end
+
+    regular_dates.uniq.size + additional_count
+  end
+
   def page_content
     @cursor_page = cursor unless page_number == 1 || @display_header_on_all_reports_pages
     position_below_header
