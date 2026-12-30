@@ -3,7 +3,7 @@ require 'rails_helper'
 RSpec.describe ClassCouncilReportDataService, type: :service do
   let(:service) { described_class.allocate }
   let(:classroom) { double(:classroom) }
-  let(:student) { double(:student, id: 11) }
+  let(:student) { double(:student, id: 11, name: 'José Rafael Leite da Rocha') }
   let(:discipline) { double(:discipline, id: 22) }
   let(:step) { double(:step, step_number: 2) }
 
@@ -89,6 +89,30 @@ RSpec.describe ClassCouncilReportDataService, type: :service do
       payload = service.send(:step_payload, student, step)
 
       expect(payload[:disciplines].first[:below_minimum]).to eq(false)
+    end
+  end
+
+  describe '#student_payload' do
+    let(:enrollment) { double(:enrollment, id: 33, status: StudentEnrollmentStatus::STUDYING, student: student) }
+
+    before do
+      service.instance_variable_set(:@frequency_by_student, { 11 => { frequency_percentage: 68.6, total_absences: 63 } })
+      service.instance_variable_set(:@steps, [step])
+      service.instance_variable_set(:@disciplines, [discipline])
+      service.instance_variable_set(:@scores_cache, { [11, 22, 2] => 3.0 })
+      service.instance_variable_set(:@frequency_by_discipline, false)
+      service.instance_variable_set(:@minimum_scores_by_step, { 2 => 6 })
+      allow(service).to receive(:student_situation_abbreviation).with(
+        enrollment,
+        { frequency_percentage: 68.6, total_absences: 63 }
+      ).and_return('Rep')
+    end
+
+    it 'uses the locally calculated student situation' do
+      payload = service.send(:student_payload, enrollment, 5)
+
+      expect(payload[:situation]).to eq('Rep')
+      expect(payload[:name]).to eq(student.name)
     end
   end
 end

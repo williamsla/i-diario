@@ -5,19 +5,6 @@ class ClassCouncilReportDataService
     ScoreTypes::NUMERIC_AND_CONCEPT
   ].freeze
 
-  STATUS_ABBREVIATIONS = {
-    StudentEnrollmentStatus::APPROVED => 'Apr',
-    StudentEnrollmentStatus::REPPROVED => 'Rep',
-    StudentEnrollmentStatus::STUDYING => 'Cur',
-    StudentEnrollmentStatus::TRANSFERRED => 'Trf',
-    StudentEnrollmentStatus::RECLASSIFIED => 'Recl',
-    StudentEnrollmentStatus::ABANDONMENT => 'Aba',
-    StudentEnrollmentStatus::APPROVED_WITH_DEPENDENCY => 'Dep',
-    StudentEnrollmentStatus::APPROVE_BY_COUNCIL => 'Ccl',
-    StudentEnrollmentStatus::DISAPPROVED_BY_FAULTS => 'Rf',
-    StudentEnrollmentStatus::DECEASED => 'Ob'
-  }.freeze
-
   DISCIPLINE_ABBREVIATIONS = {
     /língua portuguesa|lingua portuguesa/i => 'LP',
     /matemática|matematica/i => 'MAT',
@@ -111,6 +98,7 @@ class ClassCouncilReportDataService
     preload_frequency_data!
     preload_discipline_absences! if frequency_by_discipline?
     preload_scores_data!
+    preload_situation_data!
   end
 
   def load_student_enrollments
@@ -430,7 +418,7 @@ class ClassCouncilReportDataService
     {
       order: order,
       name: student.name,
-      situation: status_abbreviation(student_enrollment.status),
+      situation: student_situation_abbreviation(student_enrollment, frequency),
       frequency_percentage: frequency[:frequency_percentage],
       total_absences: frequency[:total_absences],
       steps: @steps.map { |step| step_payload(student, step) }
@@ -522,8 +510,72 @@ class ClassCouncilReportDataService
     @frequency_by_discipline
   end
 
-  def status_abbreviation(status)
-    STATUS_ABBREVIATIONS[status.to_i] || '—'
+  def preload_situation_data!
+    @recovery_fetchers = @disciplines.each_with_object({}) do |discipline, hash|
+      hash[discipline.id] = SchoolTermRecoveryScoresFetcher.new(@classroom, discipline, @steps)
+    end
+    @final_recoveries = load_final_recoveries
+    @dependence_keys = load_dependence_keys
+  end
+
+  def load_final_recoveries
+    calendar_id = @steps_fetcher.school_calendar.try(:id)
+    return {} if calendar_id.blank? || @student_ids.blank? || @discipline_ids.blank?
+
+    FinalRecoveryDiaryRecord
+      .joins(recovery_diary_record: :students)
+      .where(recovery_diary_records: { classroom_id: @classroom.id, discipline_id: @discipline_ids })
+      .where(school_calendar_id: calendar_id)
+      .includes(recovery_diary_record: :students)
+      .each_with_object({}) do |record, hash|
+        discipline_id = record.recovery_diary_record.discipline_id
+        record.recovery_diary_record.students.each do |recovery_student|
+          next if recovery_student.score.nil?
+
+          key = [recovery_student.student_id, discipline_id]
+          hash[key] = recovery_student.score unless hash.key?(key)
+        end
+      end
+  end
+
+  def load_dependence_keys
+    return {} if @student_enrollments.blank? || @discipline_ids.blank?
+
+    StudentEnrollmentDependence
+      .where(student_enrollment_id: @student_enrollments.map(&:id), discipline_id: @discipline_ids)
+      .each_with_object({}) do |dependence, hash|
+        hash[[dependence.student_enrollment_id, dependence.discipline_id]] = true
+      end
+  end
+
+  def student_situation_abbreviation(student_enrollment, frequency)
+    student = student_enrollment.student
+    frequency_percentage = frequency[:frequency_percentage] if @total_school_days.to_i.positive?
+
+    ClassCouncilStudentSituation.abbreviation(
+      student_enrollment: student_enrollment,
+      classroom: @classroom,
+      steps: @steps,
+      disciplines: @disciplines,
+      step_score: lambda { |discipline, step|
+        @scores_cache[score_cache_key(student.id, discipline.id, step.step_number)]
+      },
+      conceptual: lambda { |discipline|
+        student_uses_conceptual_evaluation?(student, discipline)
+      },
+      exam_rule: student_exam_rule(student),
+      recovery_score: lambda { |discipline, step|
+        fetcher = (@recovery_fetchers || {})[discipline.id]
+        fetcher&.score_for(student.id, step)
+      },
+      final_recovery: lambda { |discipline|
+        (@final_recoveries || {})[[student.id, discipline.id]]
+      },
+      dependence: lambda { |discipline|
+        (@dependence_keys || {})[[student_enrollment.id, discipline.id]]
+      },
+      frequency_percentage: frequency_percentage
+    )
   end
 
   def discipline_abbreviation(discipline)

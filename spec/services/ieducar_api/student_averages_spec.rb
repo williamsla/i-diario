@@ -97,9 +97,37 @@ RSpec.describe IeducarApi::StudentAverages, type: :service do
     end
 
     it 'loads every stage of a discipline in one request' do
-      body = '{"data":[{"stage":1,"score":"9.5"},{"stage":2,"score":"8.0"}]}'
+      body = '{"data":[{"discipline_id":3,"stages":[{"stage":1,"score":"9.5"},{"stage":2,"score":"8.0"}]}]}'
       expect(RestClient::Request).to receive(:execute).once.with(
-        hash_including(url: include('/api/student-scores', "registration_id=19", "discipline_id=3"))
+        hash_including(url: include('/api/student-scores', 'registration_id=19'))
+      ).and_return(body)
+
+      result = subject.fetch_by_discipline(registration_id: 19, discipline_id: 3)
+
+      expect(result).to eq([
+        { 'stage' => 1, 'score' => '9.5' },
+        { 'stage' => 2, 'score' => '8.0' }
+      ])
+    end
+
+    it 'reuses the registration response for the next discipline' do
+      body = '{"data":[{"discipline_id":3,"stages":[{"stage":1,"score":"9.5"}]},{"discipline_id":4,"stages":[{"stage":1,"score":"8.0"}]}]}'
+      expect(RestClient::Request).to receive(:execute).once.and_return(body)
+
+      expect(subject.fetch_by_discipline(registration_id: 19, discipline_id: 3)).to eq([
+        { 'stage' => 1, 'score' => '9.5' }
+      ])
+      expect(subject.fetch_by_discipline(registration_id: 19, discipline_id: 4)).to eq([
+        { 'stage' => 1, 'score' => '8.0' }
+      ])
+    end
+
+    it 'falls back to one discipline when the API still requires discipline_id' do
+      rejected = RestClient::UnprocessableEntity.new(unprocessable_response)
+      body = '{"data":[{"stage":1,"score":"9.5"},{"stage":2,"score":"8.0"}]}'
+      expect(RestClient::Request).to receive(:execute).ordered.and_raise(rejected)
+      expect(RestClient::Request).to receive(:execute).ordered.with(
+        hash_including(url: include('discipline_id=3'))
       ).and_return(body)
 
       result = subject.fetch_by_discipline(registration_id: 19, discipline_id: 3)
@@ -111,7 +139,7 @@ RSpec.describe IeducarApi::StudentAverages, type: :service do
     end
 
     it 'sends the classroom so a registration without active enrollment still returns the score' do
-      body = '{"data":[{"stage":1,"score":"9.5"}]}'
+      body = '{"data":[{"discipline_id":3,"stages":[{"stage":1,"score":"9.5"}]}]}'
       expect(RestClient::Request).to receive(:execute).once.with(
         hash_including(url: include('/api/student-scores', 'school_class_id=44'))
       ).and_return(body)
@@ -158,5 +186,9 @@ RSpec.describe IeducarApi::StudentAverages, type: :service do
 
   def server_error_response
     Struct.new(:code, :headers, :body).new(500, {}, '500 Internal Server Error')
+  end
+
+  def unprocessable_response
+    Struct.new(:code, :headers, :body).new(422, {}, '422 Unprocessable Entity')
   end
 end

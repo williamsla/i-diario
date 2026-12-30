@@ -83,6 +83,14 @@ module IeducarApi
       failure_key = scores_failure_cache_key(registration_id, discipline_id, params[:school_class_id])
       raise_cached_failure! if Rails.cache.read(failure_key) == FAILED
 
+      bulk = registration_scores(params)
+      if bulk
+        records = bulk[discipline_id.to_s] || []
+        Rails.cache.write(cache_key, records, expires_in: CACHE_TTL)
+        Rails.cache.delete(failure_key)
+        return records
+      end
+
       endpoint = "#{url}/api/student-scores"
       query_params = {
         access_key: access_key,
@@ -123,6 +131,95 @@ module IeducarApi
         discipline_id.to_s,
         school_class_id.to_s
       ]
+    end
+
+    def registration_scores_cache_key(registration_id, school_class_id)
+      [
+        'ieducar-student-scores-registration',
+        Entity.current&.id,
+        url,
+        registration_id.to_s,
+        school_class_id.to_s
+      ]
+    end
+
+    def bulk_unsupported_cache_key
+      ['ieducar-student-scores-bulk', Entity.current&.id, url]
+    end
+
+    # Uma consulta traz todas as disciplinas da matrícula. O i-Educar antigo
+    # exige discipline_id; nesse caso a busca segue disciplina a disciplina.
+    def registration_scores(params)
+      return if Rails.cache.read(bulk_unsupported_cache_key) == FAILED
+
+      registration_id = params[:registration_id]
+      school_class_id = params[:school_class_id]
+      cache_key = registration_scores_cache_key(registration_id, school_class_id)
+      cached = Rails.cache.read(cache_key)
+      return cached unless cached.nil?
+
+      failure_key = registration_scores_cache_key(registration_id, school_class_id) + ['failed']
+      raise_cached_failure! if Rails.cache.read(failure_key) == FAILED
+
+      endpoint = "#{url}/api/student-scores"
+      query_params = {
+        access_key: access_key,
+        secret_key: secret_key,
+        registration_id: registration_id
+      }
+      query_params[:school_class_id] = school_class_id if school_class_id.present?
+      request_url = "#{endpoint}?#{query_params.to_query}"
+
+      log_request(endpoint, registration_id, 'todas', 'todas')
+
+      scores = registration_score_map(request_score(endpoint, request_url))
+      return unless scores
+
+      Rails.cache.write(cache_key, scores, expires_in: CACHE_TTL)
+      Rails.cache.delete(failure_key)
+      scores.each do |discipline_id, records|
+        Rails.cache.write(
+          scores_cache_key(registration_id, discipline_id, school_class_id),
+          records,
+          expires_in: CACHE_TTL
+        )
+      end
+      scores
+    rescue ApiError => error
+      if bulk_unavailable?(error)
+        Rails.cache.write(bulk_unsupported_cache_key, FAILED, expires_in: CACHE_TTL)
+        return
+      end
+
+      if server_failure?(error)
+        Rails.cache.write(failure_key, FAILED, expires_in: FAILURE_TTL)
+      end
+
+      raise
+    end
+
+    def registration_score_map(result)
+      return unless result.is_a?(Hash)
+
+      data = result['data']
+      return {} if data.blank?
+      return unless data.is_a?(Array)
+
+      first = data.first
+      return unless first.is_a?(Hash) && (first.key?('stages') || first.key?('discipline_id'))
+
+      data.each_with_object({}) do |item, hash|
+        next unless item.is_a?(Hash)
+
+        hash[item['discipline_id'].to_s] = Array(item['stages'])
+      end
+    end
+
+    def bulk_unavailable?(error)
+      message = error.message.to_s
+      missing_scores_endpoint?(error) ||
+        message.include?('422') ||
+        message.include?('Unprocessable')
     end
 
     def scores_failure_cache_key(registration_id, discipline_id, school_class_id)
