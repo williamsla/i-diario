@@ -179,6 +179,35 @@ class ContentRecord < ApplicationRecord
     [ContentRecordEntryTypes::MAKEUP, ContentRecordEntryTypes::EXTRA_ACTIVITY].include?(type.to_s)
   end
 
+  # O rótulo (reposição) identifica o lançamento da reposição.
+  # No dia que também tem aula normal, o registro dessa aula fica só com a data.
+  def show_optional_holiday_makeup_label?(discipline_ids: nil)
+    return false if classroom.blank? || record_date.blank?
+    return false if additional_entry?
+    return false unless OptionalHoliday.make_up_on_date?(
+      classroom: classroom,
+      date: record_date,
+      unity_id: classroom.unity_id
+    )
+
+    ids = Array(discipline_ids).flatten.compact
+    ids = [discipline_content_record.discipline_id] if ids.blank? && discipline_content_record&.discipline_id.present?
+    if ids.blank? && knowledge_area_content_record.present?
+      ids = knowledge_area_content_record.knowledge_areas.flat_map(&:discipline_ids).uniq
+    end
+    return true if ids.blank? || LessonsBoard.effective_for_classroom(classroom.id).blank?
+
+    weekday = SchoolSaturdaysMapping.weekday_name_for(record_date, school_calendar: school_calendar)
+    ids.none? do |discipline_id|
+      LessonsBoard.allocations_on_date(
+        classroom_id: classroom.id,
+        date: record_date,
+        weekday: weekday,
+        discipline_id: discipline_id
+      ).present?
+    end
+  end
+
   def entry_type_label
     return unless has_attribute?(:entry_type)
 
