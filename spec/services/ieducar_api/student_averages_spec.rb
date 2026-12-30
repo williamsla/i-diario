@@ -18,12 +18,14 @@ RSpec.describe IeducarApi::StudentAverages, type: :service do
 
   around do |example|
     original_cache = Rails.cache
-    Rails.cache = ActiveSupport::Cache::MemoryStore.new
-    described_class.reset_throttle!
-    example.run
-  ensure
-    Rails.cache = original_cache
-    described_class.reset_throttle!
+    begin
+      Rails.cache = ActiveSupport::Cache::MemoryStore.new
+      described_class.reset_throttle!
+      example.run
+    ensure
+      Rails.cache = original_cache
+      described_class.reset_throttle!
+    end
   end
 
   let(:info_logs) { [] }
@@ -108,6 +110,38 @@ RSpec.describe IeducarApi::StudentAverages, type: :service do
       ])
     end
 
+    it 'sends the classroom so a registration without active enrollment still returns the score' do
+      body = '{"data":[{"stage":1,"score":"9.5"}]}'
+      expect(RestClient::Request).to receive(:execute).once.with(
+        hash_including(url: include('/api/student-scores', 'school_class_id=44'))
+      ).and_return(body)
+
+      subject.fetch_by_discipline(registration_id: 19, discipline_id: 3, school_class_id: 44)
+    end
+
+    it 'keeps the shared next slot at least one second ahead' do
+      expect(RestClient::Request).to receive(:execute).once.and_return(score_body)
+
+      subject.fetch(registration_id: 1, discipline_id: 2, stage: 1)
+
+      next_at = Rails.cache.read(['ieducar-student-scores-throttle', url, 'next_request_at'])
+      expect(next_at).to be > Time.current.to_f
+      expect(described_class::BASE_INTERVAL).to be >= 1.0
+    end
+
+    it 'does not repeat a 500 for the same registration and discipline' do
+      failed = RestClient::InternalServerError.new(server_error_response)
+      expect(RestClient::Request).to receive(:execute).once.and_raise(failed)
+
+      expect {
+        subject.fetch_by_discipline(registration_id: 19, discipline_id: 3)
+      }.to raise_error(IeducarApi::Base::ApiError, /HTTP 500/)
+
+      expect {
+        subject.fetch_by_discipline(registration_id: 19, discipline_id: 3)
+      }.to raise_error(IeducarApi::Base::ApiError, /HTTP 500/)
+    end
+
     it 'requires registration, discipline and stage' do
       expect { subject.fetch(discipline_id: 2, stage: 1) }.to raise_error(IeducarApi::Base::ApiError, /registration_id/)
       expect { subject.fetch(registration_id: 1, stage: 1) }.to raise_error(IeducarApi::Base::ApiError, /discipline_id/)
@@ -120,5 +154,9 @@ RSpec.describe IeducarApi::StudentAverages, type: :service do
     headers[:retry_after] = retry_after if retry_after
 
     Struct.new(:code, :headers, :body).new(429, headers, '429 Too Many Requests')
+  end
+
+  def server_error_response
+    Struct.new(:code, :headers, :body).new(500, {}, '500 Internal Server Error')
   end
 end

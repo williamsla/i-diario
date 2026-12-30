@@ -1,12 +1,17 @@
 module IeducarApi
   class StudentAverages < Base
-    # A consulta de nota é uma requisição por matrícula/disciplina/etapa.
-    # Um relatório de turma estoura o limite da API (HTTP 429) se sair em rajada.
+    # O i-Educar limita /api a 60 consultas por minuto no IP de origem.
+    # Todos os workers do i-Diário saem pelo mesmo IP, então o intervalo
+    # precisa ficar abaixo desse teto e ser compartilhado entre processos.
     THROTTLE = Mutex.new
-    BASE_INTERVAL = 0.5
+    BASE_INTERVAL = 1.1
     MAX_INTERVAL = 2.0
     MAX_ATTEMPTS = 4
     CACHE_TTL = 10.minutes
+    FAILURE_TTL = 2.minutes
+    LOCK_TTL = 5.seconds
+    LOCK_WAIT = 15
+    FAILED = 'failed'
 
     class << self
       def next_request_at
@@ -75,6 +80,9 @@ module IeducarApi
       cached = Rails.cache.read(cache_key)
       return cached unless cached.nil?
 
+      failure_key = scores_failure_cache_key(registration_id, discipline_id, params[:school_class_id])
+      raise_cached_failure! if Rails.cache.read(failure_key) == FAILED
+
       endpoint = "#{url}/api/student-scores"
       query_params = {
         access_key: access_key,
@@ -89,10 +97,12 @@ module IeducarApi
 
       records = score_records(request_score(endpoint, request_url))
       Rails.cache.write(cache_key, records, expires_in: CACHE_TTL)
+      Rails.cache.delete(failure_key)
       records
     rescue ApiError => error
       return nil if missing_scores_endpoint?(error)
 
+      cache_server_failure(params, error)
       raise
     end
 
@@ -115,6 +125,10 @@ module IeducarApi
       ]
     end
 
+    def scores_failure_cache_key(registration_id, discipline_id, school_class_id)
+      scores_cache_key(registration_id, discipline_id, school_class_id) + ['failed']
+    end
+
     def score_records(result)
       return [] unless result.is_a?(Hash)
 
@@ -128,6 +142,25 @@ module IeducarApi
     def missing_scores_endpoint?(error)
       message = error.message.to_s
       message.include?('404') || message.include?('não encontrado')
+    end
+
+    def cache_server_failure(params, error)
+      return unless server_failure?(error)
+
+      Rails.cache.write(
+        scores_failure_cache_key(params[:registration_id], params[:discipline_id], params[:school_class_id]),
+        FAILED,
+        expires_in: FAILURE_TTL
+      )
+    end
+
+    def server_failure?(error)
+      message = error.message.to_s
+      message.include?('HTTP 500') || message.include?('InternalServerError')
+    end
+
+    def raise_cached_failure!
+      raise ApiError, 'Erro ao acessar API do i-Educar. Erro: InternalServerError (HTTP 500)'
     end
 
     def score_cache_key(registration_id, discipline_id, stage, school_class_id)
@@ -202,17 +235,101 @@ module IeducarApi
 
     def wait_turn
       THROTTLE.synchronize do
-        delay = self.class.next_request_at - Time.current
-        sleep(delay) if delay.positive?
-        self.class.next_request_at = Time.current + self.class.interval
+        loop do
+          delay = reserve_slot
+          break if delay <= 0
+
+          sleep(delay)
+        end
       end
     end
 
     def postpone_requests(delay)
       THROTTLE.synchronize do
-        self.class.interval = [self.class.interval * 2, MAX_INTERVAL].min
-        postponed = Time.current + delay
-        self.class.next_request_at = postponed if postponed > self.class.next_request_at
+        with_shared_lock do
+          self.class.interval = [current_interval * 2, MAX_INTERVAL].min
+          write_interval(self.class.interval)
+          postponed = Time.current.to_f + delay
+          write_next_request_at(postponed) if postponed > current_next_request_at
+        end
+      end
+    end
+
+    def reserve_slot
+      with_shared_lock do
+        now = Time.current.to_f
+        next_at = current_next_request_at
+        if next_at > now
+          next_at - now
+        else
+          write_next_request_at(now + current_interval)
+          0
+        end
+      end
+    end
+
+    def current_next_request_at
+      cached = read_throttle('next_request_at')
+      return cached.to_f if cached.present?
+
+      self.class.next_request_at.to_f
+    end
+
+    def current_interval
+      cached = read_throttle('interval')
+      return cached.to_f if cached.present?
+
+      self.class.interval.to_f
+    end
+
+    def write_next_request_at(value)
+      self.class.next_request_at = Time.at(value)
+      write_throttle('next_request_at', value)
+    end
+
+    def write_interval(value)
+      self.class.interval = value
+      write_throttle('interval', value)
+    end
+
+    def read_throttle(suffix)
+      return unless shared_throttle?
+
+      Rails.cache.read(throttle_cache_key(suffix))
+    end
+
+    def write_throttle(suffix, value)
+      return unless shared_throttle?
+
+      Rails.cache.write(throttle_cache_key(suffix), value, expires_in: 2.minutes)
+    end
+
+    def throttle_cache_key(suffix)
+      ['ieducar-student-scores-throttle', url, suffix]
+    end
+
+    def shared_throttle?
+      Rails.cache.present? && !Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+    end
+
+    def with_shared_lock
+      return yield unless shared_throttle?
+
+      token = "#{Process.pid}-#{Thread.current.object_id}-#{rand(1_000_000)}"
+      deadline = Time.current + LOCK_WAIT
+
+      loop do
+        if Rails.cache.write(throttle_cache_key('lock'), token, unless_exist: true, expires_in: LOCK_TTL)
+          begin
+            return yield
+          ensure
+            Rails.cache.delete(throttle_cache_key('lock')) if Rails.cache.read(throttle_cache_key('lock')) == token
+          end
+        end
+
+        raise ApiError, 'Não foi possível reservar a consulta de nota no i-Educar.' if Time.current > deadline
+
+        sleep(0.05)
       end
     end
 

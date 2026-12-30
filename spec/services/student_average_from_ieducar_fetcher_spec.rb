@@ -7,8 +7,8 @@ RSpec.describe StudentAverageFromIeducarFetcher, type: :service do
   let(:enrollment) { double(:enrollment, api_code: '99') }
 
   before do
-    allow(Student).to receive(:find).with(1).and_return(double(:student, api_code: '10'))
-    allow(Classroom).to receive(:find).with(2).and_return(double(:classroom, api_code: '20'))
+    allow(Student).to receive(:find).with(1).and_return(double(:student, id: 1, api_code: '10'))
+    allow(Classroom).to receive(:find).with(2).and_return(double(:classroom, id: 2, api_code: '20'))
     allow(Discipline).to receive(:find).with(3).and_return(double(:discipline, api_code: '30'))
     allow(StudentClassroomEnrollments).to receive(:for_student).with(1, 2).and_return([enrollment])
     allow(IeducarApi::StudentAverages).to receive(:new).and_return(api)
@@ -27,7 +27,8 @@ RSpec.describe StudentAverageFromIeducarFetcher, type: :service do
     allow(api).to receive(:fetch).with(
       registration_id: '99',
       discipline_id: '30',
-      stage: 1
+      stage: 1,
+      school_class_id: '20'
     ).and_return('data' => { 'stage' => 2, 'score' => '10.0' })
 
     expect(fetcher.fetch(1, 2, 3, 1)).to be_nil
@@ -59,7 +60,8 @@ RSpec.describe StudentAverageFromIeducarFetcher, type: :service do
   it 'reuses one discipline response for every stage' do
     allow(api).to receive(:fetch_by_discipline).with(
       registration_id: '99',
-      discipline_id: '30'
+      discipline_id: '30',
+      school_class_id: '20'
     ).and_return([
       { 'stage' => 1, 'score' => '9.5' },
       { 'stage' => 2, 'score' => '8.0' }
@@ -143,6 +145,7 @@ RSpec.describe StudentAverageFromIeducarFetcher, type: :service do
     current = double(:enrollment, api_code: '99', id: 1)
     previous = double(:enrollment, api_code: '88', id: 2)
     classroom = double(:classroom, api_code: '20', id: 2, year: 2026)
+    allow(Student).to receive(:find).with(1).and_return(double(:student, id: 1, api_code: '10'))
     scope = double(:scope)
     allow(Classroom).to receive(:find).with(2).and_return(classroom)
     allow(StudentClassroomEnrollments).to receive(:for_student).with(1, 2).and_return([current])
@@ -168,6 +171,23 @@ RSpec.describe StudentAverageFromIeducarFetcher, type: :service do
     allow(api).to receive(:fetch).and_return('data' => { 'stage' => 1, 'score' => '7.0' })
 
     expect(fetcher.fetch(1, 2, 3, 1)).to eq(7.0)
+  end
+
+  it 'consulta a turma para a matrícula sem enturmação ativa devolver a nota' do
+    expect(api).to receive(:fetch_by_discipline).with(
+      registration_id: '99',
+      discipline_id: '30',
+      school_class_id: '20'
+    ).and_return([{ 'stage' => 1, 'score' => '7.5' }])
+
+    expect(fetcher.fetch(1, 2, 3, 1)).to eq(7.5)
+  end
+
+  it 'não repete a consulta da disciplina quando a API falha' do
+    expect(api).to receive(:fetch_by_discipline).once.and_raise(IeducarApi::Base::ApiError, 'HTTP 500')
+
+    expect(fetcher.fetch(1, 2, 3, 1)).to be_nil
+    expect(fetcher.fetch(1, 2, 3, 2)).to be_nil
   end
 
   it 'returns nil when the list has no record for the requested stage' do

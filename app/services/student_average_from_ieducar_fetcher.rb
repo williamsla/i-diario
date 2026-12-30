@@ -1,4 +1,6 @@
 class StudentAverageFromIeducarFetcher
+  FAILED_LOOKUP = Object.new
+
   # found: a etapa tem nota. absent: a consulta confirmou que não há nota.
   # unknown: a API falhou e não dá para apagar a média já gravada.
   class Lookup
@@ -46,8 +48,14 @@ class StudentAverageFromIeducarFetcher
     # Da matrícula desta turma, a mais recente primeiro. Sem nota nela, e só
     # quando o aluno não cursou a etapa aqui, a matrícula anterior do mesmo
     # ano preenche o bimestre (outra escola do município ou nota lançada lá).
+    current_ids = current_enrollment_ids(student, classroom)
     enrollments_for_average(student, classroom, include_previous_enrollments).each do |student_enrollment|
-      score = score_for_enrollment(student_enrollment, discipline.api_code, step_number)
+      score = score_for_enrollment(
+        student_enrollment,
+        discipline.api_code,
+        step_number,
+        school_class_id: school_class_id_for(student_enrollment, classroom, current_ids)
+      )
       return score if score.present?
     end
 
@@ -111,7 +119,40 @@ class StudentAverageFromIeducarFetcher
     current = StudentClassroomEnrollments.for_student(student.id, classroom.id).reverse
     return current unless include_previous_enrollments
 
-    current + other_enrollments_in_year(student, classroom, current.map(&:id))
+    current_ids = current.map { |enrollment| enrollment.id if enrollment.respond_to?(:id) }.compact
+    current + other_enrollments_in_year(student, classroom, current_ids)
+  end
+
+  def current_enrollment_ids(student, classroom)
+    StudentClassroomEnrollments.for_student(student.id, classroom.id).map { |enrollment|
+      enrollment.id if enrollment.respond_to?(:id)
+    }.compact
+  end
+
+  # A turma entra na consulta para a matrícula sem enturmação ativa ainda devolver a nota.
+  def school_class_id_for(enrollment, classroom, current_ids)
+    enrollment_id = enrollment.id if enrollment.respond_to?(:id)
+    return classroom.api_code if enrollment_id.present? && current_ids.include?(enrollment_id)
+
+    classroom_code_from_enrollment(enrollment).presence || classroom.api_code
+  end
+
+  def classroom_code_from_enrollment(enrollment)
+    codes = classroom_links_for(enrollment).map { |link| link.classroom_code.presence }.compact
+    codes.max_by { |code| code.to_i }
+  end
+
+  def classroom_links_for(enrollment)
+    if enrollment.respond_to?(:student_enrollment_classrooms)
+      links = enrollment.student_enrollment_classrooms
+      return Array(links) if links.present?
+    end
+
+    return [] unless enrollment.is_a?(StudentEnrollment)
+
+    StudentEnrollmentClassroom.with_discarded.where(student_enrollment_id: enrollment.id).to_a
+  rescue StandardError
+    []
   end
 
   def other_enrollments_in_year(student, classroom, except_ids)
@@ -154,9 +195,19 @@ class StudentAverageFromIeducarFetcher
   end
 
   def discipline_records(student_enrollment, discipline_api_code, school_class_id = nil)
-    ReportQueryCache.fetch([:ieducar_student_scores, student_enrollment.api_code, discipline_api_code, school_class_id]) do
-      api.fetch_by_discipline(score_params(student_enrollment, discipline_api_code, school_class_id))
+    cached = ReportQueryCache.fetch([:ieducar_student_scores, student_enrollment.api_code, discipline_api_code, school_class_id]) do
+      begin
+        api.fetch_by_discipline(score_params(student_enrollment, discipline_api_code, school_class_id))
+      rescue IeducarApi::Base::ApiError
+        FAILED_LOOKUP
+      end
     end
+
+    if cached.equal?(FAILED_LOOKUP)
+      raise IeducarApi::Base::ApiError, "Falha ao consultar notas da matrícula #{student_enrollment.api_code}"
+    end
+
+    cached
   end
 
   def score_params(student_enrollment, discipline_api_code, school_class_id)
